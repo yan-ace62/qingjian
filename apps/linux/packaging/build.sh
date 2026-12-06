@@ -57,7 +57,7 @@ in_container() {
   docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp "${env[@]}" -v "$root:/src" -w /src "$tag" "$@"
 }
 
-echo '==> Rust：Server 与 IBus 前端（Ubuntu 22.04）'
+echo '==> Rust：Server、IBus 前端与设置程序（Ubuntu 22.04）'
 rust_image=$(image rust 'FROM ubuntu:22.04
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev ca-certificates && rm -rf /var/lib/apt/lists/*')
 # 工具链与 crate 缓存直接用本机的（rustc 自己只要 glibc 2.17），仓库的 rust-toolchain.toml 照样生效
@@ -65,7 +65,7 @@ cargo_home=${CARGO_HOME:-$HOME/.cargo}
 rustup_home=${RUSTUP_HOME:-$HOME/.rustup}
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/cargo -e RUSTUP_HOME=/rustup \
   -e CARGO_TARGET_DIR=/src/target/linux-pkg/cargo -v "$root:/src" -v "$cargo_home:/cargo" -v "$rustup_home:/rustup" -w /src \
-  "$rust_image" /cargo/bin/cargo build --release --locked -p qingjian-linux-server -p qingjian-linux-ibus
+  "$rust_image" /cargo/bin/cargo build --release --locked -p qingjian-linux-server -p qingjian-linux-ibus -p qingjian-settings
 bin="$work/cargo/release"
 
 echo '==> 随包资源'
@@ -74,11 +74,15 @@ sample_flag=()
 [[ "${QINGJIAN_SAMPLE:-}" != 1 ]] || sample_flag=(--sample)
 python3 "$root/apps/linux/scripts/files.py" resources "$resources" --root "$root" "${sample_flag[@]}"
 
-# Server 与数据那个包的公共部分摆进 $1（系统布局，前缀 /usr）
+# Server、数据与设置程序的公共部分摆进 $1（系统布局，前缀 /usr）
 stage_core() {
   local dest=$1
   install -Dm755 "$bin/qingjian-linux-server" "$dest/usr/bin/qingjian-linux-server"
   install -Dm755 "$bin/qingjian-linux-ibus" "$dest/usr/bin/qingjian-linux-ibus"
+  install -Dm755 "$bin/qingjian-settings" "$dest/usr/bin/qingjian-settings"
+  # 系统装在 PATH 里，Exec 直接写程序名，不用 install.sh 那样换成本地前缀
+  install -Dm644 "$root/apps/settings/linux/qingjian-settings.desktop" \
+    "$dest/usr/share/applications/qingjian-settings.desktop"
   mkdir -p "$dest/usr/share/qingjian"
   cp -r "$resources" "$dest/usr/share/qingjian/resources"
   # 系统目录下的组件 IBus 直接认，不用 install.sh 那套 environment.d

@@ -40,7 +40,7 @@ sudo apt install python3 fcitx5 fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5
 
 ## deb / rpm 包（Debian、Ubuntu、Fedora）
 
-[GitHub Release](https://github.com/qingjian-team/qingjian/releases/latest) 上另有 deb 与 rpm 包，每种两个：`qingjian` 是青简本体（后台服务、IBus 前端与词库），`qingjian-fcitx5` 是 Fcitx5 插件。用 IBus 只装前一个，用 Fcitx5 两个都装。装好后青简随登录自动启动，不用开终端。
+[GitHub Release](https://github.com/qingjian-team/qingjian/releases/latest) 上另有 deb 与 rpm 包，每种两个：`qingjian` 是青简本体（后台服务、IBus 前端、青简设置与词库），`qingjian-fcitx5` 是 Fcitx5 插件。用 IBus 只装前一个，用 Fcitx5 两个都装。装好后青简随登录自动启动，不用开终端。
 
 ```sh
 # Debian / Ubuntu

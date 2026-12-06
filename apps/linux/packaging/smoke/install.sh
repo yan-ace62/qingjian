@@ -1,5 +1,5 @@
 #!/bin/bash
-# 在容器里跑（run.sh 调）：装 /pkgs 下的两个包，确认自启登记、IBus 组件与插件依赖，起 Server 用包里的
+# 在容器里跑（run.sh 调）：装 /pkgs 下的两个包，确认自启登记、IBus 组件、插件依赖与设置程序，起 Server 用包里的
 # qingjian-linux-ibus --check 打 nihao（走的是真前端的那套客户端代码，不另抄协议），配置里打开本地整句模型、等它加载完，
 # 再卸载看自启登记与组件有没有清掉。$1 = apt / dnf / zypper；任一项不对退出码非 0
 set -e
@@ -24,6 +24,12 @@ so=$(ls /usr/lib*/fcitx5/qingjian.so /usr/lib/*/fcitx5/qingjian.so 2>/dev/null |
 missing=$(ldd "$so" | grep -c 'not found' || true)
 echo "插件：$so，缺库：$missing"
 [ -n "$so" ] && [ "$missing" = 0 ] || fail "fcitx5 插件不在或缺库"
+# 设置程序：二进制与桌面入口都在，且没有缺库（libssl 这类是连接期依赖，装了才能解析）
+settings=/usr/bin/qingjian-settings
+missing=$(ldd "$settings" 2>/dev/null | grep -c 'not found' || true)
+echo "设置程序：$settings，缺库：${missing:-不在}"
+[ -x "$settings" ] && [ "$missing" = 0 ] && [ -f /usr/share/applications/qingjian-settings.desktop ] \
+  || fail "设置程序、桌面入口或它的依赖不全"
 export XDG_RUNTIME_DIR=/tmp/run HOME=/root; mkdir -p $XDG_RUNTIME_DIR
 # 本地整句模型缺省关，打开它才验得到随包的含章·通变能加载
 mkdir -p /root/.config/qingjian
