@@ -1,0 +1,8 @@
+{
+  "uuid": "qingjian-caret@qingjian",
+  "name": "Qingjian Caret",
+  "description": "Expose focus-window geometry to Qingjian so the Fcitx5 addon can place its candidate window in GNOME Wayland apps that report window-relative caret positions.",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
+  "url": "https://github.com/qingjian-team/qingjian",
+  "version": 1
+}

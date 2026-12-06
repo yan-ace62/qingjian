@@ -114,7 +114,7 @@ case "$frontend" in
 esac
 if [[ "$want_fcitx5" == true && -n "$fcitx5_gap" ]]; then
   echo "装不了 fcitx5 那一支，缺：$fcitx5_gap" >&2
-  echo 'Debian / Ubuntu：sudo apt install cmake g++ pkg-config libfcitx5core-dev libfcitx5utils-dev libfcitx5config-dev nlohmann-json3-dev' >&2
+  echo 'Debian / Ubuntu：sudo apt install cmake g++ pkg-config libfcitx5core-dev libfcitx5utils-dev libfcitx5config-dev fcitx5-modules-dev libwayland-dev nlohmann-json3-dev' >&2
   echo 'FreeBSD：pkg install bash cmake pkgconf python3 fcitx5 nlohmann-json rustup-init（rustup-init 装 Rust）' >&2
   exit 1
 fi

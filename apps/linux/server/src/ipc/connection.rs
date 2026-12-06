@@ -64,9 +64,22 @@ pub(super) fn serve_connection(
                 context: context.into(),
                 revision: 0,
             };
+            // 插件要不要自绘、按什么倍数画：缺省字段给旧插件留路（不画位图）
+            let self_drawn = request
+                .get("self_drawn")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let scale = request.get("scale").and_then(Value::as_f64).unwrap_or(1.0);
+            // 应用自己画行内预编辑（ClientSideInputPanel）：自绘面板不再重复画拼音行
+            let client_side_preedit = request
+                .get("client_side_preedit")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             dispatch_json(
                 &sender,
-                json!({"DisplayReporting": {"session": session.global, "identity": identity}}),
+                json!({"DisplayReporting": {"session": session.global, "identity": identity,
+                    "self_drawn": self_drawn, "scale": scale,
+                    "client_side_preedit": client_side_preedit}}),
             );
             session.identity = Some(identity);
             let mut reply = settings.clone();

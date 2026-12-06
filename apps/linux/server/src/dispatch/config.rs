@@ -1,7 +1,8 @@
 //! Linux 首版按键与候选配置。
 use qingjian_platform::protocol::KeyModifiers;
 use qingjian_platform::{
-    Appearance, AppsConfig, CommitKeys, Config, KeyCombo, LayoutMode, PreeditMode, SwitchKeys,
+    Appearance, AppsConfig, CommitKeys, Config, FontSize, KeyCombo, LayoutMode, PreeditMode,
+    SwitchKeys,
 };
 
 /// Router 要用的配置项，与 macOS 壳的 `Host` 字段对齐。
@@ -30,6 +31,14 @@ pub struct RouterConfig {
 
     /// 候选窗口外观（`[general] theme`）。
     pub appearance: Appearance,
+
+    /// 自绘候选窗用的主题 id（`[general] theme`）。
+    pub theme: String,
+
+    /// 候选字与译文字号（`[general] candidate_font_size` / `annotation_font_size`）；没填用主题的。
+    pub candidate_font_size: FontSize,
+
+    pub annotation_font_size: FontSize,
 
     /// 翻页键对（`[general] page_keys`，上一页 / 下一页）。
     pub page_keys: (char, char),
@@ -108,6 +117,9 @@ impl From<&Config> for RouterConfig {
             commit_keys: config.shortcut.commit_keys(),
             layout: config.general.layout,
             appearance: config.general.appearance(),
+            theme: config.general.theme_id().to_owned(),
+            candidate_font_size: config.general.candidate_font_size,
+            annotation_font_size: config.general.annotation_font_size,
             page_keys: config.general.page_keys(),
             english_candidates: config.general.english_candidates,
             english_mode: config.general.english_mode,

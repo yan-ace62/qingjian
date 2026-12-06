@@ -59,6 +59,7 @@ impl Router {
                 client_preedit,
                 capability_changed,
             } => {
+                let starts_english = self.config.starts_english();
                 if self.focused == Some(session) {
                     self.end_translation();
                 }
@@ -78,6 +79,12 @@ impl Router {
                 info.switch_tap = None;
                 info.display_frame = None;
                 info.last_frame = None;
+                // 切走输入法（`focus_out == false`，fcitx 的 InputContextSwitchInputMethod）后中英模式
+                // 回到默认：这个标志没有任何 TSF 侧的复位通路，不在这里清就会一直粘住，用户用
+                // Ctrl+Space 切走后切回来只能打到英文。焦点变化（`focus_out == true`）保留模式。
+                if !focus_out {
+                    info.english = starts_english;
+                }
                 self.flush_learning();
             }
             LinuxEvent::Key {

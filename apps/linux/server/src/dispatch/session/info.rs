@@ -9,6 +9,15 @@ pub(crate) struct SessionInfo {
     /// 新 Linux 客户端已协商显示回报。
     pub(crate) display_identity: Option<qingjian_platform::protocol::linux::DisplayIdentity>,
 
+    /// 插件要自绘候选窗：Server 画位图、随帧下发，插件只贴图。
+    pub(crate) self_drawn: bool,
+
+    /// 自绘位图的倍数（点 → 像素），由插件按 X11 的缩放报上来。
+    pub(crate) scale: f32,
+
+    /// 应用自己画行内预编辑：自绘候选窗不再重复画拼音行。
+    pub(crate) client_side_preedit: bool,
+
     /// 待确认的当前候选帧。
     pub(crate) display_frame: Option<qingjian_platform::protocol::Frame>,
 
@@ -54,6 +63,9 @@ impl SessionInfo {
             disabled: false,
             active: true,
             display_identity: None,
+            self_drawn: false,
+            scale: 1.0,
+            client_side_preedit: false,
             display_frame: None,
             last_frame: None,
             private: true,

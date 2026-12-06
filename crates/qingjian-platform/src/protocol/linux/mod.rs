@@ -8,6 +8,7 @@ mod capabilities;
 mod display;
 mod event;
 mod identity;
+mod present;
 mod request;
 #[cfg(target_os = "linux")]
 mod socket;
@@ -17,6 +18,10 @@ pub use capabilities::Capabilities;
 pub use display::DisplayAcknowledged;
 pub use event::LinuxEvent;
 pub use identity::DisplayIdentity;
+pub use present::{
+    PRESENT_FORMAT, PRESENT_HEADER_SIZE, PRESENT_MAGIC, PRESENT_SHM_PREFIX, PresentFrame,
+    PresentHit, PresentKind, PresentRect, PresentTarget,
+};
 pub use request::LinuxRequest;
 #[cfg(target_os = "linux")]
 pub use socket::socket_path;

@@ -838,7 +838,9 @@ Fcitx5 的 `ipc/async` 后台独占 socket，`key/queue` 在主线程保序排�
 `ipc/connection` 将慢请求（成功但耗时 ≥ 100 ms）和失败请求记到框架日志，记录固定白名单里的操作名、收发阶段、失败原因、耗时与 errno。`QingjianEngine` 补记断连原因，以及有未完成输入时的失焦、重置、能力变化与停用原因，只带会话编号、连接代次、修订号和状态。不输出消息正文、异常正文、按键、预编辑、候选、选区或上屏文本；与用户可选的输入日志独立。收集方式见 [Linux 排错](linux-fcitx5.md#路径和排错)。
 候选回报绑定连接代次、上下文和服务端帧序号，仅当前聚焦页的有效释义进入 `note_displayed`，不把生成帧算作已展示。
 Linux 回包由 `dispatch/display/annotation` 给释义添加可选 `annotation`（词性与汉字段假名，`[general] translation_pos` 关掉时不带词性），Fcitx5 面板优先显示它；原始译文和快捷键提交不变，旧 Server 缺该字段时插件回退到 `text`。
-`[general] preedit` 使用已有 `both` / `inline` / `window`；没有新增 Linux 自绘配置。详见 [linux-fcitx5.md](linux-fcitx5.md)。
+`[general] preedit` 使用已有 `both` / `inline` / `window`；自绘候选窗不走配置项，由插件按 X11 可用性自动协商（`QINGJIAN_SELFDRAWN=0` 关掉）。详见 [linux-fcitx5.md](linux-fcitx5.md#自绘候选窗)。
+
+自绘候选窗在 `apps/linux/server/src/present`：`Presenter` 用 `qingjian-render` 把协议帧画成位图（主题取 `[general] theme`，字号取 `candidate_font_size` / `annotation_font_size`），写进 `/qingjian-frame-<uid>-<pid>` 共享内存段（段名按实例唯一，64 字节头：魔数、序号、宽高、行宽、内容区、缩放；先写像素再写头），再把 `present`（段名、序号、内容区、`hits`）挂在 `KeyResult` / `Update` 的 `frame` 下。插件在 `LinuxHello` 里报 `self_drawn` 与 `scale`（`Xft.dpi / 96`），Server 只对声明了自绘的会话出位图；帧内容没变时复用上一帧的 `present`，定时 Poll 不重画。点击区只保留候选 / 译词 / 翻页三类，译词与候选同义（都选该候选）。
 
 线上类型（`LinuxEvent` / `Capabilities` / `DisplayIdentity` / `DisplayAcknowledged` / `LINUX_UI_PROTOCOL` / `socket_path`）
 在 `qingjian_platform::protocol::linux`，不在 Server crate 里——与 Windows 的 TSF DLL 同一条理由：

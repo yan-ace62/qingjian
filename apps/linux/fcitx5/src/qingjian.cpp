@@ -2,7 +2,9 @@
 #include "qingjian.h"
 #include "candidate/list.h"
 #include "candidate/word.h"
+#include "debug_log.h"
 #include "key/mapping.h"
+#include "present/caret.h"
 #include "../../surrounding.h"
 #include <fcitx/addonmanager.h>
 #include <fcitx/inputcontext.h>
@@ -12,6 +14,8 @@
 #include <fcitx-utils/log.h>
 #include <iomanip>
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -19,11 +23,22 @@
 #include <cerrno>
 
 namespace fcitx {
+bool clientSidePreedit(const InputContext *context) {
+    if (!context) return false;
+    // Wayland 的 text-input 协议要求客户端自己渲染 marked text；部分前端（ghostty 等）
+    // 并不把这件事反映在 Preedit 能力位上，所以先按前端判断，再看能力位兜底。
+    if (const char *frontend = context->frontend();
+        frontend && std::strncmp(frontend, "wayland", 7) == 0)
+        return true;
+    return context->capabilityFlags().test(CapabilityFlag::Preedit);
+}
 namespace {
 /// 组句期间多久问一次 Server：与 Windows DLL 的轮询间隔相同，本地整句模型的结果晚一拍到。
 constexpr uint64_t POLL_INTERVAL_US = 80000;
 /// 定时器精度：sd-event 把 0 当缺省的 250 ms，允许晚到四分之一秒，轮询就没了节拍。
 constexpr uint64_t POLL_ACCURACY_US = 1000;
+/// 中英提示停留多久：与框架气泡的一秒量级对齐，长到能看清、短到不碍事。
+constexpr uint64_t STATUS_HIDE_US = 1200000;
 std::string contextIdentity(const InputContext *context) {
     std::ostringstream out;
     out << std::hex << std::setfill('0');
@@ -68,6 +83,26 @@ QingjianEngine::QingjianEngine(AddonManager *manager)
         return true;
     });
     osdDefer_->setEnabled(false);
+    // 自绘候选窗：要 X11 且没被环境变量关掉。建不起来就一直是框架自带的候选列表。
+#ifdef QINGJIAN_HAS_X11
+    if (const char *flag = std::getenv("QINGJIAN_SELFDRAWN"); !flag || std::strcmp(flag, "0") != 0) {
+        if (const char *display = std::getenv("DISPLAY"); display && *display) {
+            x11Panel_ = qingjian::present::X11Panel::create(&instance_->eventLoop());
+            if (x11Panel_)
+                x11Panel_->setHandler(
+                    [this](const qingjian::present::Hit &hit) { handlePanelHit(hit); });
+        }
+    }
+#endif
+#ifdef QINGJIAN_HAS_WAYLAND
+    if (const char *flag = std::getenv("QINGJIAN_SELFDRAWN"); !flag || std::strcmp(flag, "0") != 0) {
+        // KWin 的 overlay 面板只服务原生 Wayland 应用；没有面板全局时 handles() 恒为 false。
+        waylandPanel_ = qingjian::present::WaylandPanel::create(instance_);
+        if (waylandPanel_)
+            waylandPanel_->setHandler(
+                [this](const qingjian::present::Hit &hit) { handlePanelHit(hit); });
+    }
+#endif
     instance_->inputContextManager().registerProperty("qingjian-session", &sessions_);
     capabilityWatcher_ = instance_->watchEvent(EventType::InputContextCapabilityChanged, EventWatcherPhase::PreInputMethod, [this](Event &event) {
         auto *context = static_cast<InputContextEvent &>(event).inputContext();
@@ -81,6 +116,8 @@ QingjianEngine::QingjianEngine(AddonManager *manager)
         ++session->lifecycle;
         session->focused = false;
         session->selectionText.clear();
+        // 自绘窗不跟框架面板一起走，失去焦点时自己收
+        hidePanels();
         if (session->opened || async_) exchange(context, {{"Focus", {{"focused", false}}}}, false);
     });
     keyboardWatcher_ = instance_->watchEvent(EventType::VirtualKeyboardVisibilityChanged, EventWatcherPhase::PostInputMethod, [this](Event &) {
@@ -122,6 +159,7 @@ void QingjianEngine::clear(InputContext *context) {
     session->displayIdentity = nullptr;
     session->clientPreedit = false;
     session->selectionText.clear();
+    if (hasPanel()) hidePanels();
     clearPanel(context->inputPanel());
     context->updatePreedit();
     if (watched.get() && session->revision == revision)
@@ -138,6 +176,7 @@ void QingjianEngine::logLifecycle(InputContext *context, const char *reason) {
 void QingjianEngine::disconnectAll(const char *reason) {
     if (shared_->clearing) return;
     FCITX_WARN() << "Qingjian connection lost: reason=" << reason << " generation=" << shared_->generation;
+    qingjian::logf("disconnectAll: 清空全部会话 reason=%s contexts=%zu", reason, shared_->contexts.size());
     shared_->clearing = true;
     if (async_) {
         ++shared_->generation;
@@ -166,6 +205,7 @@ void QingjianEngine::disconnectAll(const char *reason) {
     for (const auto &[id, watched] : contexts)
         if (auto *context = watched.get(); context && shared_->contexts.contains(id)) clear(context);
     shared_->clearing = false;
+    qingjian::logf("disconnectAll: 完成");
 }
 void QingjianEngine::disconnect(InputContext *context) {
     auto *session = context->propertyFor(&sessions_);
@@ -182,7 +222,10 @@ void QingjianEngine::disconnect(InputContext *context) {
 bool QingjianEngine::connect(InputContext *context) {
     auto *session = context->propertyFor(&sessions_);
     const auto watched = context->watch();
-    if (shared_->clearing) return false;
+    if (shared_->clearing) {
+        qingjian::logf("connect: clearing 未复位，直接失败 app=%s", context->program().c_str());
+        return false;
+    }
     if (session->opened) {
         if (session->focused != context->hasFocus()) {
             session->focused = context->hasFocus();
@@ -193,7 +236,10 @@ bool QingjianEngine::connect(InputContext *context) {
     const char *reason = "close-exchange";
     try {
         if (!shared_->connection.connected()) {
-            if (!shared_->connection.open()) return false;
+            if (!shared_->connection.open()) {
+                qingjian::logf("connect: socket 打开失败 app=%s", context->program().c_str());
+                return false;
+            }
             ++shared_->generation;
             shared_->retired.clear();
             shared_->watcher = instance_->eventLoop().addIOEvent(shared_->connection.fd(), IOEventFlag::In,
@@ -214,17 +260,34 @@ bool QingjianEngine::connect(InputContext *context) {
             || response.at("Update").at("linux_ui").at("version") != 3)
             throw std::runtime_error("protocol mismatch");
         reason = "linux-handshake-response";
-        if (!shared_->connection.send({{"LinuxHello", {{"version", 3}, {"session", session->id}, {"generation", session->generation}, {"context", contextIdentity(context)}}}}, &response)
-            || response.at("LinuxHello").at("version") != 3 || response.at("LinuxHello").at("session") != session->id) throw std::runtime_error("linux handshake");
+        const auto hello = nlohmann::json{
+            {"LinuxHello",
+             {{"version", 3},
+              {"session", session->id},
+              {"generation", session->generation},
+              {"context", contextIdentity(context)},
+              {"self_drawn", hasPanel()},
+              {"scale", x11Panel_ ? x11Panel_->bufferScale() : 1.0},
+              {"client_side_preedit", clientSidePreedit(context)}}}};
+        if (!shared_->connection.send(hello, &response)
+            || response.at("LinuxHello").at("version") != 3
+            || response.at("LinuxHello").at("session") != session->id)
+            throw std::runtime_error("linux handshake");
         session->preeditMode = response.at("LinuxHello").at("preedit").get<std::string>();
         if (session->preeditMode != "both" && session->preeditMode != "window" && session->preeditMode != "inline")
             throw std::runtime_error("preedit mode");
         session->opened = true;
+        qingjian::logf("connect: 握手完成 session=%llu gen=%llu app=%s", static_cast<unsigned long long>(session->id),
+                       static_cast<unsigned long long>(session->generation), context->program().c_str());
         if (!syncPrivacy(context)) return false;
         session->focused = context->hasFocus();
         exchange(context, {{"Focus", {{"focused", session->focused}}}}, false);
         return watched.get() && session->opened;
-    } catch (const std::exception &) { disconnectAll(reason); return false; }
+    } catch (const std::exception &error) {
+        qingjian::logf("connect: 失败 %s app=%s", error.what(), context->program().c_str());
+        disconnectAll(reason);
+        return false;
+    }
 }
 bool QingjianEngine::syncPrivacy(InputContext *context) {
     auto *session = context->propertyFor(&sessions_);
@@ -340,24 +403,34 @@ bool QingjianEngine::exchange(InputContext *context, const nlohmann::json &event
             }
         }
         if (current() && result.at("frame").at("candidates").at("items").empty()) session->selectionText.clear();
+        osdSelfDrawn_ = false;
         if (display && current()) render(context, result.at("frame"));
 #ifdef QINGJIAN_HAS_CUSTOM_IM_INFO
         // 中英切换提示：按键处理过程中弹出的 overlay 会被随后的面板刷新盖掉，挪到下一拍。
         // 也不能复用 current()：render 会 ++revision。
-        if (switched && watched.get() && session->opened && session->displayIdentity == identity
-            && context->hasFocus() == focused) {
+        if (switched && !osdSelfDrawn_ && watched.get() && session->opened
+            && session->displayIdentity == identity && context->hasFocus() == focused) {
             osdContext_ = context->watch();
             osdText_ = *switched ? "英" : "中";
             osdDefer_->setEnabled(true);
         }
 #endif
+        qingjian::logf("exchange: outcome=%s english=%s commit=%zu app=%s", outcome.c_str(),
+                       switched ? (*switched ? "1" : "0") : "-", commit.is_string() ? commit.get<std::string>().size() : 0,
+                       context->program().c_str());
         return outcome == "Consumed";
-    } catch (const std::exception &) { disconnectAll(reason); return consumed; }
+    } catch (const std::exception &error) {
+        qingjian::logf("exchange: 失败 %s app=%s consumed=%d", error.what(), context->program().c_str(),
+                       consumed ? 1 : 0);
+        disconnectAll(reason);
+        return consumed;
+    }
 }
 void QingjianEngine::reset(const InputMethodEntry &, InputContextEvent &event) {
     auto *context = event.inputContext();
     logLifecycle(context, "reset");
     const auto watched = context->watch();
+    qingjian::logf("reset app=%s", context->program().c_str());
     ++context->propertyFor(&sessions_)->lifecycle;
     if (context->propertyFor(&sessions_)->opened || async_) exchange(context, "Reset", false);
     if (!watched.get()) return;
@@ -368,6 +441,8 @@ void QingjianEngine::deactivate(const InputMethodEntry &, InputContextEvent &eve
     auto *context = event.inputContext();
     auto *session = context->propertyFor(&sessions_);
     const auto watched = context->watch();
+    qingjian::logf("deactivate app=%s type=%d opened=%d", context->program().c_str(),
+                   static_cast<int>(event.type()), session->opened ? 1 : 0);
     ++session->lifecycle;
     auto *switched = dynamic_cast<InputContextSwitchInputMethodEvent *>(&event);
     logLifecycle(context, event.type() == EventType::InputContextFocusOut ? "deactivate-focus-out"
@@ -391,13 +466,17 @@ void QingjianEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
     auto *context = event.inputContext();
     if (!context) return;
     const auto caps = context->capabilityFlags();
+    const auto frontend = std::string(context->frontendName());
     if (caps.test(CapabilityFlag::Password) || caps.test(CapabilityFlag::Disable)) return;
     if (!async_) {
         if (shared_->connection.connected()) disconnectAll("async-start");
         ++shared_->generation;
         async_ = std::make_unique<qingjian::AsyncConnection>(instance_->eventLoop());
     }
-    if (context->frontendName() == "dbus" && !caps.test(CapabilityFlag::KeyEventOrderFix)) {
+    // dbus / ibus 前端没有回送按键给客户端的通路：先 filterAndAccept 再 forwardKey 的键
+    // 会凭空消失（退格、方向键在中文态下「按了没反应」）。这两类前端只能在原始请求里等结果，
+    // 没被消费就不接这个键，让客户端自己处理。
+    if ((frontend == "dbus" || frontend == "ibus") && !caps.test(CapabilityFlag::KeyEventOrderFix)) {
         if (nativeKey(context, event.rawKey(), event.isRelease(), event.time())) event.filterAndAccept();
     } else {
         queueKey(context, event.rawKey(), event.isRelease(), event.time());
@@ -412,7 +491,9 @@ bool QingjianEngine::process(InputContext *context, const Key &key, bool release
         return false;
     }
     if (async_) { queueKey(context, key, release, 0); return true; }
-    if (!connect(context) || !watched.get() || !syncPrivacy(context) || !watched.get()) return false;
+    const bool connected = connect(context);
+    qingjian::logf("connect=%d cleared=%d", connected ? 1 : 0, shared_->clearing ? 1 : 0);
+    if (!connected || !watched.get() || !syncPrivacy(context) || !watched.get()) return false;
     nlohmann::json nearby = nullptr;
     if (!release && !context->capabilityFlags().test(CapabilityFlag::Sensitive)) {
         const auto &text = context->surroundingText();
@@ -472,13 +553,72 @@ void QingjianEngine::render(InputContext *context, const nlohmann::json &frame) 
     }
     auto highlight = frame.at("highlight").get<size_t>();
     if (highlight < items.size()) list->setGlobalCursorIndex(static_cast<int>(highlight));
+    // 自绘候选窗：Server 把整窗画成位图，这里只贴图；这一帧没有位图就退回框架列表。
+    // 只有焦点上下文配拥有窗口，后台上下文的帧不能抢走它。
+    bool drawn = false;
+    if (hasPanel() && context->hasFocus()) {
+        bool shown = false;
+        if (frame.contains("present")) {
+            qingjian::present::Frame bitmap;
+            std::vector<uint8_t> pixels;
+            const bool parsed = qingjian::present::parseFrame(frame.at("present"), bitmap);
+            const bool read = parsed && panelReader_.read(bitmap, pixels);
+            bool waylandOwned = false;
+#ifdef QINGJIAN_HAS_WAYLAND
+            // 原生 Wayland 应用只有合成器知道窗口位置：一旦认领就走 Wayland，失败也不回退 X11
+            // （X11 拿到的相对光标摆不对，宁可不显示）。
+            waylandOwned = waylandPanel_ && waylandPanel_->handles(context);
+            if (waylandOwned) {
+                // 切换应用时另一条后端的窗口不能留在屏幕上。
+                if (x11Panel_) x11Panel_->hide();
+                shown = read && waylandPanel_->show(bitmap, pixels);
+                if (!shown)
+                    qingjian::logf("render: Wayland 自绘未显示 parse=%d shm=%d app=%s",
+                                   parsed ? 1 : 0, read ? 1 : 0, context->program().c_str());
+            }
+#endif
+            if (!waylandOwned && x11Panel_) {
+#ifdef QINGJIAN_HAS_WAYLAND
+                if (waylandPanel_) waylandPanel_->hide();
+#endif
+                const auto caret = qingjian::present::caretFor(
+                    context, x11Panel_->bufferScale(), x11Panel_->screenWidth());
+                shown = read && caret.usable && x11Panel_->show(bitmap, caret, pixels);
+                if (!shown)
+                    qingjian::logf("render: 自绘未显示 caret=%d parse=%d shm=%d scale=%g app=%s",
+                                   caret.usable ? 1 : 0, parsed ? 1 : 0, read ? 1 : 0,
+                                   x11Panel_->bufferScale(), context->program().c_str());
+            }
+            if (shown && bitmap.status) {
+                // 提示不是候选：占着窗口、到点收起，但不当候选窗（不挡框架面板）。
+                // 全局关掉了「切换输入法时显示输入法信息」时不弹，与框架切输入法一致。
+                if (instance_->globalConfig().showInputMethodInformation()) {
+                    osdSelfDrawn_ = true;
+                    scheduleStatusHide();
+                } else {
+                    shown = false;
+                }
+            }
+            drawn = shown && !bitmap.status;
+        }
+        if (shown) {
+            if (drawn && statusTimer_) statusTimer_->setEnabled(false);
+            panelContext_ = watched;
+            panelIdentity_ = identity;
+            panelRevision_ = revision;
+        } else {
+            if (statusTimer_) statusTimer_->setEnabled(false);
+            hidePanels();
+        }
+    }
     auto &panel = context->inputPanel();
     clearPanel(panel);
     const bool inlinePreedit = context->capabilityFlags().test(CapabilityFlag::Preedit) && session->preeditMode != "window";
     if (inlinePreedit) panel.setClientPreedit(preedit);
-    if (session->preeditMode != "inline" || !inlinePreedit) panel.setPreedit(preedit);
+    // 自绘时拼音行画在候选窗里，不再交给框架面板，免得同一行出现两次
+    if (!drawn && (session->preeditMode != "inline" || !inlinePreedit)) panel.setPreedit(preedit);
     session->clientPreedit = inlinePreedit && !preedit.empty();
-    if (!items.empty()) panel.setCandidateList(std::move(list));
+    if (!drawn && !items.empty()) panel.setCandidateList(std::move(list));
     std::string aux;
     if (auto sentence = frame.find("sentence"); sentence != frame.end() && sentence->is_string())
         aux = "☁ " + sentence->get<std::string>() + " · Tab";
@@ -486,7 +626,7 @@ void QingjianEngine::render(InputContext *context, const nlohmann::json &frame) 
         if (!aux.empty()) aux += " · ";
         aux += frame.at("notice").get<std::string>();
     }
-    if (!aux.empty()) panel.setAuxDown(Text(aux));
+    if (!drawn && !aux.empty()) panel.setAuxDown(Text(aux));
     context->updatePreedit();
     if (!current()) return;
     context->updateUserInterface(UserInterfaceComponent::InputPanel);
@@ -494,10 +634,12 @@ void QingjianEngine::render(InputContext *context, const nlohmann::json &frame) 
     instance_->userInterfaceManager().flush();
     if (!current()) return;
     if (!session->opened || session->revision != revision || session->displayIdentity != identity || !context->hasFocus()
-        || context->inputPanel().candidateList() == nullptr || instance_->userInterfaceManager().isVirtualKeyboardVisible())
+        || (!drawn && context->inputPanel().candidateList() == nullptr) || instance_->userInterfaceManager().isVirtualKeyboardVisible())
         senses = nlohmann::json::array();
     if (!notice(context, {{"DisplayAcknowledged", {{"session", session->id}, {"identity", identity}, {"senses", senses}}}}))
         throw std::runtime_error("display acknowledgment");
+    qingjian::logf("render: items=%zu drawn=%d present=%d preedit=%zu app=%s", items.size(), drawn ? 1 : 0,
+                   frame.contains("present") ? 1 : 0, raw.size(), context->program().c_str());
     watch(context, !preedit.empty() || frame.value("translation_pending", false));
 }
 void QingjianEngine::watch(InputContext *context, bool composing) {
@@ -523,6 +665,18 @@ void QingjianEngine::watch(InputContext *context, bool composing) {
 void QingjianEngine::stopPolling() {
     polled_.unwatch();
     if (poller_) poller_->setEnabled(false);
+}
+void QingjianEngine::scheduleStatusHide() {
+    if (!statusTimer_) {
+        statusTimer_ = instance_->eventLoop().addTimeEvent(CLOCK_MONOTONIC, 0, 0,
+            [this](EventSourceTime *source, uint64_t) {
+                source->setEnabled(false);
+                hidePanels();
+                return true;
+            });
+    }
+    statusTimer_->setTime(now(CLOCK_MONOTONIC) + STATUS_HIDE_US);
+    statusTimer_->setEnabled(true);
 }
 void QingjianEngine::poll(const nlohmann::json *received) {
     auto *context = polled_.get();
@@ -550,12 +704,47 @@ void QingjianEngine::poll(const nlohmann::json *received) {
         const auto revision = identity.at("revision").get<uint64_t>();
         const uint64_t shown = session->displayIdentity.is_null() ? 0 : session->displayIdentity.at("revision").get<uint64_t>();
         if (revision < shown) throw std::runtime_error("poll identity");
-        // 版本号没动：帧内容没变，不重画也不重复回报。
-        if (revision == shown) return;
+        // 版本号没动：帧内容没变，不重画也不重复回报；但光标可能已经挪了，窗口要跟上。
+        if (revision == shown) {
+            followCaret(context);
+            return;
+        }
         session->displayIdentity = identity;
         if (update.at("frame").at("candidates").at("items").empty()) session->selectionText.clear();
         reason = "poll-display";
         render(context, update.at("frame"));
     } catch (const std::exception &) { disconnectAll(reason); }
+}
+void QingjianEngine::followCaret(InputContext *context) {
+    if (!x11Panel_ || panelContext_.get() != context) return;
+    const auto caret =
+        qingjian::present::caretFor(context, x11Panel_->bufferScale(), x11Panel_->screenWidth());
+    if (caret.usable) x11Panel_->moveTo(caret);
+}
+bool QingjianEngine::hasPanel() const {
+    if (x11Panel_) return true;
+#ifdef QINGJIAN_HAS_WAYLAND
+    if (waylandPanel_ && waylandPanel_->ready()) return true;
+#endif
+    return false;
+}
+void QingjianEngine::hidePanels() {
+    if (x11Panel_) x11Panel_->hide();
+#ifdef QINGJIAN_HAS_WAYLAND
+    if (waylandPanel_) waylandPanel_->hide();
+#endif
+    panelContext_.unwatch();
+}
+void QingjianEngine::handlePanelHit(const qingjian::present::Hit &hit) {
+    auto *context = panelContext_.get();
+    if (!context || !context->hasFocus()) return;
+    auto *session = context->propertyFor(&sessions_);
+    if (!session->opened || panelIdentity_.is_null() || session->revision != panelRevision_
+        || session->displayIdentity != panelIdentity_) return;
+    // 点译词与点候选同义：都选这一条候选（与 Windows 一致）；动作语义仍由 Server 判
+    if (hit.kind == "candidate" || hit.kind == "translation")
+        exchange(context, {{"Candidate", {{"identity", panelIdentity_}, {"index", hit.index}}}});
+    else if (hit.kind == "page")
+        exchange(context, {{"Page", {{"identity", panelIdentity_}, {"next", hit.delta > 0}}}});
 }
 }

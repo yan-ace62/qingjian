@@ -1,5 +1,5 @@
 //! 中英切换键（`[shortcut] switch_mode`）与初始模式（`[general] default_english`）。
-use crate::support::{compose, key, key_with, router_with};
+use crate::support::{compose, event, key, key_with, router_with};
 use qingjian_linux_server::RouterConfig;
 use qingjian_platform::protocol::KeyModifiers;
 use qingjian_platform::{SwitchKey, SwitchKeys};
@@ -113,6 +113,30 @@ fn default_english_starts_new_sessions_in_english() {
     assert!(!english(&mut router));
     assert_eq!(tap(&mut router, SHIFT)["outcome"], "Passthrough");
     assert!(!english(&mut router));
+}
+
+#[test]
+fn switching_input_method_away_returns_to_the_default_mode() {
+    // fcitx 把「切走输入法」也走 deactivate（`focus_out == false`）。中英模式必须在这里回默认，
+    // 否则 english 永久粘住：用户 Ctrl+Space 切走再切回来只能打到英文，重载插件才恢复。
+    let mut router = router_with(config(&[SwitchKey::Shift]));
+    assert_eq!(tap(&mut router, SHIFT)["english"], json!(true));
+    event(
+        &mut router,
+        1,
+        json!({"Deactivate": {"focus_out": false, "client_preedit": false, "capability_changed": false}}),
+    );
+    assert!(!english(&mut router));
+
+    // 换窗口（focus_out）不动模式，免得来回切应用就把英文丢了。
+    let mut router = router_with(config(&[SwitchKey::Shift]));
+    tap(&mut router, SHIFT);
+    event(
+        &mut router,
+        1,
+        json!({"Deactivate": {"focus_out": true, "client_preedit": false, "capability_changed": false}}),
+    );
+    assert!(english(&mut router));
 }
 
 #[test]

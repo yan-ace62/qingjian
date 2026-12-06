@@ -6,7 +6,7 @@ use crate::i18n::tr;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PreeditMode {
-    /// 行内 marked text 与候选窗口顶部都显示。
+    /// 行内 marked text；应用不画行内预编辑时，候选窗口顶部补一行。
     #[default]
     Both,
 

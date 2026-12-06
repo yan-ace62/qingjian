@@ -84,7 +84,17 @@ impl Router {
         {
             tracing::warn!(%error, "invalid custom phrases, keeping previous phrases");
         }
-        self.config = RouterConfig::from(config);
+        let next = RouterConfig::from(config);
+        // 主题、外观与字号是建 Presenter 时烘进去的，改完不会走到别处：不在这里换一次，
+        // 自绘候选窗会一直用 Server 启动时那份主题，设置里改了也看不到变化。
+        let retheme = next.theme != self.config.theme
+            || next.appearance != self.config.appearance
+            || next.candidate_font_size.get() != self.config.candidate_font_size.get()
+            || next.annotation_font_size.get() != self.config.annotation_font_size.get();
+        self.config = next;
+        if retheme {
+            self.retheme_presenter();
+        }
         self.config.page_size = self
             .config
             .page_size

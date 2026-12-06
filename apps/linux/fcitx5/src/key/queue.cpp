@@ -86,6 +86,11 @@ void QingjianEngine::pump() {
         const auto facts = job.event.contains("Capabilities") ? job.event.at("Capabilities")
             : context ? factsOf(context) : nlohmann::json();
         const bool opening = !job.wire && !session->opened;
+        // 自绘倍率在事件线程取好再交给后台线程：X11Panel 不跨线程访问。
+        const bool selfDrawn = x11Panel_ != nullptr;
+        const double scale = selfDrawn ? x11Panel_->bufferScale() : 1.0;
+        // 应用自己画行内预编辑时，自绘面板不再重复画拼音行。
+        const bool clientPreedit = clientSidePreedit(context);
         const bool privacy = !job.wire && (opening || session->capabilities != facts);
         const bool focus = !job.wire && (opening || session->focused != job.focused);
         const bool reconnect = std::exchange(reconnect_, false);
@@ -94,7 +99,7 @@ void QingjianEngine::pump() {
         if (opening) { session->opening = true; session->generation = generation; }
         busy_ = true;
         async_->submit(
-            [body, wire, polling, focused, id, generation, identity, app, facts, opening, privacy, focus, reconnect]
+            [body, wire, polling, focused, id, generation, identity, app, facts, opening, privacy, focus, reconnect, selfDrawn, scale, clientPreedit]
             (qingjian::Connection &connection) -> qingjian::AsyncConnection::Reply {
                 if (reconnect) connection.close();
                 if (wire) {
@@ -125,7 +130,9 @@ void QingjianEngine::pump() {
                         || opened.at("Update").at("linux_ui").at("version") != 3)
                         throw std::runtime_error("async protocol mismatch");
                     const auto hello = request({{"LinuxHello", {{"version", 3}, {"session", id},
-                        {"generation", generation}, {"context", identity}}}}).at("LinuxHello");
+                        {"generation", generation}, {"context", identity},
+                        {"self_drawn", selfDrawn}, {"scale", scale},
+                        {"client_side_preedit", clientPreedit}}}}).at("LinuxHello");
                     if (hello.at("session") != id || hello.at("version") != 3)
                         throw std::runtime_error("async handshake identity");
                     preedit = hello.at("preedit").get<std::string>();
