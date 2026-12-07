@@ -167,7 +167,7 @@ impl ShmFrame {
                 let start = row * source_stride;
                 let line = &source[start..start + stride];
                 let out = destination.add(row * stride);
-                for (index, pixel) in line.chunks_exact(4).enumerate() {
+                for (index, pixel) in line.as_chunks::<4>().0.iter().enumerate() {
                     // X11 的 ARGB32（小端序的 BGRA）与 tiny-skia 的 RGBA 只差红蓝两字节
                     *out.add(index * 4) = pixel[2];
                     *out.add(index * 4 + 1) = pixel[1];

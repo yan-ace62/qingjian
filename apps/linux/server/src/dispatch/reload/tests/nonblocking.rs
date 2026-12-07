@@ -17,33 +17,47 @@ use super::{CONFIG_POLL_INTERVAL, poll, temp_dir, watched};
 #[test]
 fn blocked_config_read_does_not_block_keys() {
     let directory = temp_dir("blocked-config");
-    let mut router = watched(&directory, "[general]\npage_size = 5\n");
-    router.handle(ClientMessage::OpenSession {
-        session: SessionId(1),
-        app: None,
-        protocol: PROTOCOL_VERSION,
-    });
     let path = directory.join("config.toml");
-    std::fs::remove_file(&path).unwrap();
-    let name = CString::new(path.as_os_str().as_bytes()).unwrap();
-    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-    router.reload.as_mut().unwrap().last_check = Instant::now() - CONFIG_POLL_INTERVAL;
-    let (sender, receiver) = mpsc::channel();
-    let input = thread::spawn(move || {
-        let started = Instant::now();
-        router.tick();
-        assert!(router.next_tick() <= Duration::from_millis(20));
-        for _ in 0..20 {
+    let (elapsed_tx, elapsed_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    // Router 里的 Presenter 不是 Send（taffy 的样式表用指针值打标记），所以整条路由留在输入线程，
+    // 只把耗时送回主线程；主线程只负责放行被 FIFO 卡住的那次配置读取。
+    let input = thread::spawn({
+        let directory = directory.clone();
+        let path = path.clone();
+        move || {
+            let mut router = watched(&directory, "[general]\npage_size = 5\n");
+            router.handle(ClientMessage::OpenSession {
+                session: SessionId(1),
+                app: None,
+                protocol: PROTOCOL_VERSION,
+            });
+            std::fs::remove_file(&path).unwrap();
+            let name = CString::new(path.as_os_str().as_bytes()).unwrap();
+            assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
             router.reload.as_mut().unwrap().last_check = Instant::now() - CONFIG_POLL_INTERVAL;
+            let started = Instant::now();
             router.tick();
+            assert!(router.next_tick() <= Duration::from_millis(20));
+            for _ in 0..20 {
+                router.reload.as_mut().unwrap().last_check = Instant::now() - CONFIG_POLL_INTERVAL;
+                router.tick();
+            }
+            router.handle(ClientMessage::Key {
+                session: SessionId(1),
+                event: KeyEvent::new(78, Some('n'), KeyModifiers::default()),
+            });
+            let elapsed = started.elapsed();
+            // 主线程放行之后把 FIFO 换回普通文件，再确认新配置已经生效
+            release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+            std::fs::remove_file(&path).unwrap();
+            std::fs::write(&path, "[general]\npage_size = 7\n").unwrap();
+            poll(&mut router);
+            assert_eq!(router.engine.composition().text(), "n");
+            assert_eq!(router.config.page_size, 7);
+            elapsed_tx.send(elapsed).unwrap();
         }
-        router.handle(ClientMessage::Key {
-            session: SessionId(1),
-            event: KeyEvent::new(78, Some('n'), KeyModifiers::default()),
-        });
-        sender.send((router, started.elapsed())).unwrap();
     });
-    let early = receiver.recv_timeout(Duration::from_millis(150));
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut writer = loop {
         match std::fs::OpenOptions::new()
@@ -52,7 +66,9 @@ fn blocked_config_read_does_not_block_keys() {
             .open(&path)
         {
             Ok(writer) => break writer,
-            Err(error) if error.raw_os_error() == Some(libc::ENXIO) => {
+            // 输入线程先建 Router 再建 FIFO，这里要等它两件事都做完：
+            // 建好之前是 ENOENT，建好后没有读端是 ENXIO。
+            Err(error) if matches!(error.raw_os_error(), Some(libc::ENOENT | libc::ENXIO)) => {
                 assert!(
                     Instant::now() < deadline,
                     "reload never opened the configuration"
@@ -64,15 +80,12 @@ fn blocked_config_read_does_not_block_keys() {
     };
     writer.write_all(b"[general]\npage_size = 7\n").unwrap();
     drop(writer);
-    let (mut router, elapsed) =
-        early.unwrap_or_else(|_| receiver.recv_timeout(Duration::from_secs(3)).unwrap());
+    release_tx.send(()).unwrap();
+    let elapsed = elapsed_rx
+        .recv_timeout(Duration::from_secs(3))
+        .expect("input thread did not finish");
     input.join().unwrap();
-    std::fs::remove_file(&path).unwrap();
-    std::fs::write(&path, "[general]\npage_size = 7\n").unwrap();
-    poll(&mut router);
-    assert_eq!(router.engine.composition().text(), "n");
-    assert_eq!(router.config.page_size, 7);
-    std::fs::remove_dir_all(directory).unwrap();
+    std::fs::remove_dir_all(&directory).unwrap();
     assert!(
         elapsed < Duration::from_millis(100),
         "input blocked for {elapsed:?}"
