@@ -8,3 +8,6 @@
 .playwright-mcp/
 __pycache__/
 .vscode/
+# fcitx5 插件的 IDE 索引与 compile_commands 软链（指向 target/ 里的构建目录）
+**/.cache/
+apps/linux/fcitx5/compile_commands.json

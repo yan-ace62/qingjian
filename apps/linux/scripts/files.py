@@ -23,6 +23,15 @@ def digest_stream(stream):
     return value.hexdigest()
 
 
+def product_version(root):
+    """仓库版本：Cargo.toml 的 [workspace.package] version，填 addon 描述里的 @QINGJIAN_ADDON_VERSION@。"""
+    section = (Path(root) / 'Cargo.toml').read_text().split('[workspace.package]', 1)[1]
+    for line in section.splitlines():
+        if line.startswith('version ='):
+            return line.split('"')[1]
+    raise SystemExit('Cargo.toml 的 [workspace.package] 缺少 version')
+
+
 def parse_args():
     parser = argparse.ArgumentParser(add_help=False)
     # resources：只把随包资源（样例 / 释义 / 等级 / emoji + 校验过的产品数据）拷进给定目录，发行包打包用
@@ -171,8 +180,9 @@ def main():
         files[data / 'icons/hicolor/48x48/apps/fcitx-qingjian.png'] = icon
     elif options.plugin:
         files[prefix / 'lib/fcitx5/qingjian.so'] = Path(options.plugin)
-        for kind in ('addon', 'inputmethod'):
-            files[data / f'fcitx5/{kind}/qingjian.conf'] = root / f'apps/linux/fcitx5/data/{kind}/qingjian.conf'
+        # addon 描述是模板，装前填版本号并改写 Library=（CMake 安装走 configure_file，同一份模板）
+        files[data / 'fcitx5/addon/qingjian.conf'] = root / 'apps/linux/fcitx5/data/addon/qingjian.conf.in'
+        files[data / 'fcitx5/inputmethod/qingjian.conf'] = root / 'apps/linux/fcitx5/data/inputmethod/qingjian.conf'
         # GNOME Wayland 原生应用报窗口相对光标，插件要靠这个 Shell 扩展换算（装上不会自动启用）
         extension = root / 'apps/linux/fcitx5/gnome-shell-extension/qingjian-caret@qingjian'
         for name in ('extension.js', 'metadata.json'):
@@ -196,7 +206,9 @@ def main():
         temporary = target.with_name(target.name + '.qingjian-tmp')
         shutil.copy2(source, temporary)
         if target == data / 'fcitx5/addon/qingjian.conf':
-            temporary.write_text(temporary.read_text().replace('Library=qingjian\n', f'Library={prefix}/lib/fcitx5/qingjian\n'))
+            text = temporary.read_text()
+            text = text.replace('@QINGJIAN_ADDON_VERSION@', product_version(root))
+            temporary.write_text(text.replace('Library=qingjian\n', f'Library={prefix}/lib/fcitx5/qingjian\n'))
         elif target == config / 'fcitx/addon/fcitx-qingjian.conf':
             temporary.write_text(temporary.read_text().replace('Library=fcitx-qingjian.so\n', f'Library={prefix}/lib/fcitx/fcitx-qingjian.so\n'))
         if target == data / 'applications/qingjian-settings.desktop':

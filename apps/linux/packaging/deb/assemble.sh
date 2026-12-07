@@ -10,13 +10,15 @@ multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
 maintainer='Qingjian <https://qingjian.app>'
 
 build="$stage/fcitx5-build"
-cmake -S /src/apps/linux/fcitx5 -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF >/dev/null
+cmake -S /src/apps/linux/fcitx5 -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+  -DQINGJIAN_ADDON_VERSION="$version" >/dev/null
 cmake --build "$build" --parallel >/dev/null
 fcitx="$stage/qingjian-fcitx5"
 # 插件放 fcitx5 自己的插件目录（Debian 是多架构路径），描述文件里 Library=qingjian 按名字找
 install -Dm644 "$build/qingjian.so" "$fcitx/usr/lib/$multiarch/fcitx5/qingjian.so"
 strip --strip-unneeded "$fcitx/usr/lib/$multiarch/fcitx5/qingjian.so"
-install -Dm644 /src/apps/linux/fcitx5/data/addon/qingjian.conf "$fcitx/usr/share/fcitx5/addon/qingjian.conf"
+# addon 描述由 CMake 从 .in 生成，版本号已在里面
+install -Dm644 "$build/share/fcitx5/addon/qingjian.conf" "$fcitx/usr/share/fcitx5/addon/qingjian.conf"
 install -Dm644 /src/apps/linux/fcitx5/data/inputmethod/qingjian.conf "$fcitx/usr/share/fcitx5/inputmethod/qingjian.conf"
 install -Dm644 /src/LICENSE "$fcitx/usr/share/doc/qingjian-fcitx5/copyright"
 

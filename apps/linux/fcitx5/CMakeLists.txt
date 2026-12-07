@@ -5,6 +5,12 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Fcitx5Core 5.1.8 REQUIRED)
 find_package(nlohmann_json 3.2 REQUIRED)
+# addon 描述里的版本号：默认取工程版本，发行打包用 -DQINGJIAN_ADDON_VERSION=<真实版本> 注入，
+# 免得 data/ 里的 conf 与实际发出去的版本脱节。
+set(QINGJIAN_ADDON_VERSION "" CACHE STRING "addon 版本（空 = 工程版本）")
+if(NOT QINGJIAN_ADDON_VERSION)
+    set(QINGJIAN_ADDON_VERSION ${PROJECT_VERSION})
+endif()
 # 自绘候选窗贴图要 xcb；没有它（或没有开发包）就退回框架自带的候选列表。
 # Shape 用来把窗口输入区收成候选内容那块：有它画布才能建大而不吃掉留白处的点击。
 find_package(PkgConfig QUIET)
@@ -44,11 +50,26 @@ function(qingjian_configure target)
         target_link_libraries(${target} PRIVATE PkgConfig::GIO)
     endif()
 endfunction()
+# 可选能力一律按 Fcitx5Core_VERSION 判断：find_package 只在上面 5.1.8 REQUIRED 调一次，
+# 重复调用会互相覆盖 Fcitx5Core_FOUND，中间夹一个低版本探测就会静默判错。
 # CandidateWord::setComment（候选后的第一条译词）是 5.1.9 起才有的。
-find_package(Fcitx5Core 5.1.9 QUIET)
-set(QINGJIAN_CANDIDATE_COMMENT ${Fcitx5Core_FOUND})
 # showCustomInputMethodInformation（输入法内部子模式切换的中 / 英提示气泡）是 5.1.11 起才有的。
-find_package(Fcitx5Core 5.1.11 QUIET)
+# overlayMessage（框架把「输入法信息」画在面板 overlay 上，之前用的是 auxUp）是 5.1.22 起才有的。
+set(QINGJIAN_CANDIDATE_COMMENT OFF)
+set(QINGJIAN_CUSTOM_IM_INFO OFF)
+set(QINGJIAN_OVERLAY_MESSAGE OFF)
+if(Fcitx5Core_VERSION VERSION_GREATER_EQUAL 5.1.9)
+    set(QINGJIAN_CANDIDATE_COMMENT ON)
+endif()
+if(Fcitx5Core_VERSION VERSION_GREATER_EQUAL 5.1.11)
+    set(QINGJIAN_CUSTOM_IM_INFO ON)
+endif()
+if(Fcitx5Core_VERSION VERSION_GREATER_EQUAL 5.1.22)
+    set(QINGJIAN_OVERLAY_MESSAGE ON)
+endif()
+# 多份 fcitx5 并存时 find_package 会跳过版本不匹配的那份继续搜索，回显实际选中的版本与路径，
+# 免得「5.1.8 门槛被另一份更老的安装绕过」而没人发现。
+message(STATUS "Fcitx5Core: ${Fcitx5Core_VERSION} (${Fcitx5Core_DIR})")
 include(CTest)
 find_package(Threads REQUIRED)
 set(QINGJIAN_SOURCES
@@ -102,18 +123,20 @@ endif()
 if(QINGJIAN_CANDIDATE_COMMENT)
     target_compile_definitions(qingjian PRIVATE QINGJIAN_HAS_CANDIDATE_COMMENT)
 endif()
-if(Fcitx5Core_FOUND)
+if(QINGJIAN_CUSTOM_IM_INFO)
     target_compile_definitions(qingjian PRIVATE QINGJIAN_HAS_CUSTOM_IM_INFO)
 endif()
-# overlayMessage（框架把「输入法信息」画在面板 overlay 上，之前用的是 auxUp）是 5.1.22 起才有的。
-# 测试按它决定要不要一并检查 overlay；插件本身两条都不碰，不依赖这个宏。
-find_package(Fcitx5Core 5.1.22 QUIET)
-if(Fcitx5Core_FOUND)
+# 测试按这个宏决定要不要一并检查面板 overlay；插件本身两条都不碰，不依赖它。
+if(QINGJIAN_OVERLAY_MESSAGE)
     add_compile_definitions(QINGJIAN_HAS_OVERLAY_MESSAGE)
 endif()
 set_target_properties(qingjian PROPERTIES PREFIX "")
 install(TARGETS qingjian LIBRARY DESTINATION lib/fcitx5)
-install(FILES data/addon/qingjian.conf DESTINATION share/fcitx5/addon)
+# addon 描述里的版本号在这里落到 build 目录，安装与打包都取这份产物，不再直接装 data/ 里的模板。
+configure_file(data/addon/qingjian.conf.in
+               ${CMAKE_CURRENT_BINARY_DIR}/share/fcitx5/addon/qingjian.conf @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/share/fcitx5/addon/qingjian.conf
+        DESTINATION share/fcitx5/addon)
 install(FILES data/inputmethod/qingjian.conf DESTINATION share/fcitx5/inputmethod)
 # GNOME Wayland 原生应用的折光标扩展；装上不会自动启用，启用步骤见 docs/notes/linux-fcitx5.md。
 if(GIO_FOUND)

@@ -90,7 +90,9 @@ case "$FRONTEND" in
         ;;
     fcitx5)
         mkdir -p "$XDG_DATA_HOME/fcitx5/addon" "$XDG_DATA_HOME/fcitx5/inputmethod" "$XDG_CONFIG_HOME/fcitx5"
-        cp "$ROOT/apps/linux/fcitx5/data/addon/qingjian.conf" "$XDG_DATA_HOME/fcitx5/addon/"
+        # addon 描述是模板：填上版本号，Library= 留原名，靠 FCITX_ADDON_DIRS 找到构建出来的插件
+        version=$(sed -n '/^\[workspace.package\]/,/^\[/p' "$ROOT/Cargo.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
+        sed "s/@QINGJIAN_ADDON_VERSION@/${version:-test}/" "$ROOT/apps/linux/fcitx5/data/addon/qingjian.conf.in" > "$XDG_DATA_HOME/fcitx5/addon/qingjian.conf"
         cp "$ROOT/apps/linux/fcitx5/data/inputmethod/qingjian.conf" "$XDG_DATA_HOME/fcitx5/inputmethod/"
         printf '[Groups/0]\nName=Default\nDefault Layout=us\nDefaultIM=qingjian\n[Groups/0/Items/0]\nName=keyboard-us\n[Groups/0/Items/1]\nName=qingjian\n[GroupOrder]\n0=Default\n' > "$XDG_CONFIG_HOME/fcitx5/profile"
         FCITX_ADDON_DIRS="${QINGJIAN_FCITX5_BUILD:-$ROOT/target/fcitx5-wubi}:$(pkg-config --variable=libdir Fcitx5Core)/fcitx5"

@@ -17,7 +17,8 @@ in_container() {
   local version=$1 target="$out/build" appdir="$out/AppDir" scratch
   cd "$root"
   cargo build --release --locked -p qingjian-linux-server -p qingjian-settings --target-dir "$target"
-  cmake -S apps/linux/fcitx5 -B "$out/fcitx5" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+  cmake -S apps/linux/fcitx5 -B "$out/fcitx5" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+    -DQINGJIAN_ADDON_VERSION="$version"
   cmake --build "$out/fcitx5" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
   rm -rf "$appdir"
   scratch=$(mktemp -d)
@@ -27,7 +28,7 @@ in_container() {
     --plugin "$out/fcitx5/qingjian.so" --flavor fcitx5
   rm -rf "$scratch" "$appdir/usr/share/qingjian/install-manifest.json" "$appdir/usr/share/applications"
   # files.py 按安装位置改写了 Library= / Exec=，AppImage 的位置要到用户机器上才知道：放回原样，由 AppRun install 再填
-  install -m 644 apps/linux/fcitx5/data/addon/qingjian.conf "$appdir/usr/share/fcitx5/addon/qingjian.conf"
+  install -m 644 "$out/fcitx5/share/fcitx5/addon/qingjian.conf" "$appdir/usr/share/fcitx5/addon/qingjian.conf"
   install -m 644 apps/linux/fcitx5/data/inputmethod/qingjian.conf "$appdir/usr/share/fcitx5/inputmethod/qingjian.conf"
   install -m 755 "$here/AppRun" "$appdir/AppRun"
   sed "s/@VERSION@/$version/" "$here/qingjian.desktop" > "$appdir/qingjian.desktop"
