@@ -1,5 +1,5 @@
 #!/bin/bash
-# 在容器里跑（run.sh 调）：装 /pkgs 下的两个包，确认自启登记、IBus 组件与插件依赖，起 Server 用包里的
+# 在容器里跑（run.sh 调）：装 /pkgs 下的两个包，确认自启登记、IBus 组件、插件依赖与设置程序，起 Server 用包里的
 # qingjian-linux-ibus --check 打 nihao（走的是真前端的那套客户端代码，不另抄协议），配置里打开本地整句模型、等它加载完，
 # 再卸载看自启登记与组件有没有清掉。$1 = apt / dnf / zypper；任一项不对退出码非 0
 set -e

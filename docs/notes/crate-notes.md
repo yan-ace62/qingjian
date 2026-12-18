@@ -497,6 +497,8 @@ PKG_CONFIG_PATH="$onig" PKG_CONFIG_ALLOW_CROSS=1 RUSTONIG_SYSTEM_LIBONIG=1 \
   **IBus 不读 `~/.local/share/ibus/component/`**，只认 `IBUS_COMPONENT_PATH`，所以另装 environment.d 片段把用户目录放在最前面（同名组件以前面的为准）；`XMODIFIERS` 只用来提示，不决定装什么。
   卸载要先 `systemctl --user disable --now` 再删文件：单元文件没了 systemd 就停不掉 Server，它会一直占着 socket。
 
+自绘候选窗（本分支新增，上游尚无）在 `apps/linux/server/src/present`：`Presenter` 用 `qingjian-render` 把协议帧画成位图（主题取 `[general] theme`，字号取 `candidate_font_size` / `annotation_font_size`），写进 `/qingjian-frame-<uid>-<pid>` 共享内存段（段名按实例唯一，64 字节头：魔数、序号、宽高、行宽、内容区、缩放；先写像素再写头），再把 `present`（段名、序号、内容区、`hits`）挂在 `KeyResult` / `Update` 的 `frame` 下。插件在 `LinuxHello` 里报 `self_drawn` 与 `scale`（`Xft.dpi / 96`），Server 只对声明了自绘的会话出位图；帧内容没变时复用上一帧的 `present`，定时 Poll 不重画。点击区只保留候选 / 译词 / 翻页三类，译词与候选同义（都选该候选）。自绘不走 `[general] preedit` 配置项，由插件按 X11 可用性自动协商（`QINGJIAN_SELFDRAWN=0` 关掉）。详见 [linux-fcitx5.md](linux-fcitx5.md#自绘候选窗)。
+
 ## apps/linux/ibus
 
 第二个前端（IBus），与 `fcitx5` 平级：同一个 Server、同一套协议。按键、焦点、重置与面板三样已经通，

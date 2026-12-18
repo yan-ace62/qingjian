@@ -20,12 +20,27 @@ impl Router {
             let session: SessionId = serde_json::from_value(body.get("session")?.clone()).ok()?;
             let identity: DisplayIdentity =
                 serde_json::from_value(body.get("identity")?.clone()).ok()?;
+            let self_drawn = body
+                .get("self_drawn")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let scale = body.get("scale").and_then(Value::as_f64).unwrap_or(1.0) as f32;
+            let client_side_preedit = body
+                .get("client_side_preedit")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let info = self.sessions.get_mut(&session)?;
             info.display_identity = Some(identity);
             info.display_frame = None;
             info.last_frame = None;
+            info.self_drawn = self_drawn;
+            info.client_side_preedit = client_side_preedit;
+            info.scale = scale.clamp(1.0, 4.0);
             if self.focused == Some(session) {
                 self.engine.note_displayed(std::iter::empty());
+            }
+            if self_drawn {
+                self.ensure_presenter();
             }
             return None;
         }
@@ -64,6 +79,7 @@ impl Router {
             }
             _ => {}
         }
+        self.attach_present(&response, &mut value);
         match &response {
             ServerMessage::KeyResult { session, frame, .. }
             | ServerMessage::Update { session, frame, .. } => {
@@ -99,6 +115,73 @@ impl Router {
         }
         Some(value)
     }
+
+    /// 插件声明要自绘：建一次渲染器；字体库缺失是持久的，失败后不再重试。
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn ensure_presenter(&mut self) {
+        if self.presenter.is_some() || self.presenter_failed {
+            return;
+        }
+        match crate::present::Presenter::new(&self.config) {
+            Some(presenter) => self.presenter = Some(presenter),
+            None => self.presenter_failed = true,
+        }
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    fn ensure_presenter(&mut self) {}
+
+    /// 主题 / 外观 / 字号改了：就地在现有 Presenter 上换主题（不重建，共享内存段保持不变）。
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub(super) fn retheme_presenter(&mut self) {
+        if let Some(presenter) = self.presenter.as_mut() {
+            presenter.retheme(&self.config);
+        }
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    pub(super) fn retheme_presenter(&mut self) {}
+
+    /// 给帧挂上位图描述；这一会话没要自绘时什么都不做。
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn attach_present(&mut self, response: &ServerMessage, value: &mut Value) {
+        let (session, frame, english) = match response {
+            ServerMessage::KeyResult {
+                session,
+                frame,
+                english,
+                ..
+            } => (session, frame, *english),
+            ServerMessage::Update { session, frame, .. } => (session, frame, None),
+            _ => return,
+        };
+        let Some(info) = self.sessions.get(session) else {
+            return;
+        };
+        let (self_drawn, scale) = (info.self_drawn, info.scale);
+        let client_side_preedit = info.client_side_preedit;
+        if !self_drawn {
+            return;
+        }
+        let Some(presenter) = self.presenter.as_mut() else {
+            return;
+        };
+        let Some(present) =
+            present_or_prompt(presenter, frame, english, scale, client_side_preedit)
+        else {
+            return;
+        };
+        // 顶层只有一个键（KeyResult / Update），帧在它下面
+        if let Some(body) = value
+            .as_object_mut()
+            .and_then(|object| object.values_mut().next())
+        {
+            body["frame"]["present"] = present;
+        }
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    fn attach_present(&mut self, _response: &ServerMessage, _value: &mut Value) {}
 
     fn acknowledge_display(&mut self, ack: DisplayAcknowledged) {
         if self.focused != Some(ack.session) || ack.senses.len() > 128 {
@@ -149,4 +232,20 @@ impl Router {
             .collect();
         self.engine.note_displayed(candidates.iter());
     }
+}
+
+/// 有候选就发候选窗；空帧但这次按键切了中英时，改发一个提示气泡（前端显示片刻后自己收起）。
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn present_or_prompt(
+    presenter: &mut crate::present::Presenter,
+    frame: &qingjian_platform::protocol::Frame,
+    english: Option<bool>,
+    scale: f32,
+    client_side_preedit: bool,
+) -> Option<Value> {
+    if let Some(present) = presenter.present(frame, scale, client_side_preedit) {
+        return Some(present);
+    }
+    let english = english?;
+    presenter.present_status(if english { "英" } else { "中" }, scale)
 }

@@ -34,6 +34,11 @@ deb 与 rpm 都拆成两个包：
 
 IBus 前端没有额外依赖，跟 Server 同包；它的组件 XML 在系统目录，IBus 直接认，不用 `install.sh` 那套 environment.d。
 
+设置程序是 GUI（winit + softbuffer + arboard），X11 / Wayland 那些库是运行期 dlopen 的，`dpkg-shlibdeps` 与 rpmbuild
+都扫不到 `NEEDED`，所以两个包的脚本里手写了这一组依赖：deb 用包名（`libx11-6` / `libxkbcommon-x11-0` / `libwayland-client0`…），
+rpm 用 soname（`libX11.so.6()(64bit)`…，各家库包名不同，`()(64bit)` 是 rpm 自动 Provides 的原样写法）；
+`xdg-desktop-portal` 只在导入词库/码表的文件对话框用到，放 `Recommends`。
+
 ## 装法
 
 deb / rpm 装完 Server 就在已登录用户的会话里起来了（装包脚本对正在跑的用户 systemd 实例直接 restart）；
@@ -46,7 +51,9 @@ sudo apt install ./qingjian-<版本>-linux-x86_64.deb                 # IBus 用
 sudo apt install ./qingjian-<版本>-linux-x86_64.deb ./qingjian-fcitx5-<版本>-linux-x86_64.deb   # fcitx5 用户
 ```
 
-`qingjian` 只要 `libc6 (>= 2.34)`，Debian 12、Ubuntu 22.04 / 24.04 也装得上（IBus）；
+`qingjian` 的硬门槛是 `libc6 (>= 2.34)`；其余依赖（X11 / Wayland 基础库、`libssl3t64`）在 Debian 13、Ubuntu 24.04
+及以后都有——Debian 12 的 OpenSSL 包还叫 `libssl3`，装这个包会报缺依赖（两种包都在 Debian 13 容器里构建，自动依赖按
+trixie 的包名生成）；
 `qingjian-fcitx5` 要 `libfcitx5core7 (>= 5.1.12)`，只有 Debian 13、Ubuntu 25.04 及以后。
 
 ### Fedora 42 及以后（rpm）

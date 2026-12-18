@@ -80,12 +80,13 @@ sample_flag=()
 [[ "${QINGJIAN_SAMPLE:-}" != 1 ]] || sample_flag=(--sample)
 python3 "$root/apps/linux/scripts/files.py" resources "$resources" --root "$root" "${sample_flag[@]}"
 
-# Server 与数据那个包的公共部分摆进 $1（系统布局，前缀 /usr）
+# Server、数据与设置程序的公共部分摆进 $1（系统布局，前缀 /usr）
 stage_core() {
   local dest=$1
   install -Dm755 "$bin/qingjian-linux-server" "$dest/usr/bin/qingjian-linux-server"
   install -Dm755 "$bin/qingjian-linux-ibus" "$dest/usr/bin/qingjian-linux-ibus"
   install -Dm755 "$bin/qingjian-settings" "$dest/usr/bin/qingjian-settings"
+  # 系统装在 PATH 里，Exec 直接写程序名，不用 install.sh 那样换成本地前缀
   install -Dm644 "$root/apps/settings/linux/qingjian-settings.desktop" \
     "$dest/usr/share/applications/qingjian-settings.desktop"
   mkdir -p "$dest/usr/share/qingjian"
@@ -115,7 +116,7 @@ build_deb() {
   echo '==> deb（Debian 13）'
   local tag stage="$work/deb" core
   tag=$(image deb 'FROM debian:trixie
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cmake g++ make pkg-config dpkg-dev file libfcitx5core-dev libfcitx5utils-dev libfcitx5config-dev nlohmann-json3-dev && rm -rf /var/lib/apt/lists/*')
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cmake g++ make pkg-config dpkg-dev file libfcitx5core-dev libfcitx5utils-dev libfcitx5config-dev fcitx5-modules-dev libwayland-dev nlohmann-json3-dev libxcb1-dev libxcb-shape0-dev && rm -rf /var/lib/apt/lists/*')
   rm -rf "$stage"
   core="$stage/qingjian"
   stage_core "$core"
@@ -132,7 +133,7 @@ build_rpm() {
   echo '==> rpm（Fedora 42）'
   local tag stage="$work/rpm"
   tag=$(image rpm 'FROM fedora:42
-RUN dnf install -y --setopt=install_weak_deps=False rpm-build cmake gcc-c++ make pkgconf-pkg-config fcitx5-devel json-devel systemd-rpm-macros && dnf clean all')
+RUN dnf install -y --setopt=install_weak_deps=False rpm-build cmake gcc-c++ make pkgconf-pkg-config fcitx5-devel json-devel libxcb-devel systemd-rpm-macros && dnf clean all')
   rm -rf "$stage"
   stage_core "$stage/root"
   install -Dm644 "$root/LICENSE" "$stage/root/usr/share/licenses/qingjian/LICENSE"

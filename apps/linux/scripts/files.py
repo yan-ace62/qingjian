@@ -173,6 +173,10 @@ def main():
         files[prefix / 'lib/fcitx5/qingjian.so'] = Path(options.plugin)
         for kind in ('addon', 'inputmethod'):
             files[data / f'fcitx5/{kind}/qingjian.conf'] = root / f'apps/linux/fcitx5/data/{kind}/qingjian.conf'
+        # GNOME Wayland 原生应用报窗口相对光标，插件要靠这个 Shell 扩展换算（装上不会自动启用）
+        extension = root / 'apps/linux/fcitx5/gnome-shell-extension/qingjian-caret@qingjian'
+        for name in ('extension.js', 'metadata.json'):
+            files[data / f'gnome-shell/extensions/qingjian-caret@qingjian/{name}'] = extension / name
     if options.ibus:
         files[prefix / 'bin/qingjian-linux-ibus'] = Path(options.ibus)
         # 组件 XML 里写死了可执行文件的绝对路径，所以由 install.sh 按 prefix 生成好再交过来

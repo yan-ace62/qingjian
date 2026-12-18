@@ -58,9 +58,14 @@ $description
 CONTROL
 }
 
+# 设置程序是 GUI（winit + softbuffer + arboard）：这些库在运行期 dlopen，dpkg-shlibdeps 看不见，
+# 只能手写。不写 libssl3t64——那是 time_t 过渡后的名字，老发行版还叫 libssl3，留给 shlibs 自己算。
+# 文件对话框走 xdg-desktop-portal，缺了只是对话框不可用，所以放 Recommends。
+dlopen_deps='libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0'
 normalize "$core"
-control "$core" qingjian "$(shlibs "$core/usr/bin/qingjian-linux-server" "$core/usr/bin/qingjian-linux-ibus" "$core/usr/bin/qingjian-settings")" \
-  $'Recommends: ibus | qingjian-fcitx5\n' \
+control "$core" qingjian \
+  "$(shlibs "$core/usr/bin/qingjian-linux-server" "$core/usr/bin/qingjian-linux-ibus" "$core/usr/bin/qingjian-settings"), $dlopen_deps" \
+  $'Recommends: xdg-desktop-portal, ibus | qingjian-fcitx5\n' \
   '青简输入法：Server、IBus 前端、设置程序与词库' \
   ' 跨平台拼音输入法。本包是引擎（Server，systemd 用户服务）、IBus 前端、设置程序与随包词库；
  用 fcitx5 的再装 qingjian-fcitx5。Server 装完就起；IBus 要重新登录一次（或 ibus restart）才看得到青简。'

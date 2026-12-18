@@ -93,6 +93,14 @@ pub struct Router {
 
     scheme: Scheme,
 
+    /// 自绘候选窗；插件没要、或字体库建不起来时为 `None`。
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    presenter: Option<crate::present::Presenter>,
+
+    /// 自绘候选窗建过一次就不再重试（字体缺失是持久的，别每帧都扫一遍字体目录）。
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    presenter_failed: bool,
+
     /// 正在进行的这段组句的按键账；没在组句为 `None`。
     trace: Option<CompositionTrace>,
 }
@@ -125,6 +133,10 @@ impl Router {
             reload_task: None,
             scheme_slot: SchemeSlot::default(),
             scheme: Scheme::Pinyin,
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            presenter: None,
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+            presenter_failed: false,
             trace: None,
         }
     }

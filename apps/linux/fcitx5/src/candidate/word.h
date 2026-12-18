@@ -8,7 +8,11 @@ public:
     Word(std::string text, std::string comment, std::function<void(fcitx::InputContext *)> select)
         : CandidateWord(fcitx::Text(text)), select_(std::move(select)) {
         setPlaceHolder(text.empty());
+#ifdef QINGJIAN_HAS_CANDIDATE_COMMENT
         setComment(fcitx::Text(std::move(comment)));
+#else
+        (void)comment;
+#endif
     }
     void select(fcitx::InputContext *context) const override { if (!isPlaceHolder()) select_(context); }
 private:

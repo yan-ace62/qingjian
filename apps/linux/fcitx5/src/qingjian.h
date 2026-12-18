@@ -4,6 +4,11 @@
 #include "settings/config.h"
 #include "ipc/async.h"
 #include "key/pending.h"
+#include "present/shm_reader.h"
+#include "present/x11_panel.h"
+#ifdef QINGJIAN_HAS_WAYLAND
+#include "present/wayland_panel.h"
+#endif
 #include <deque>
 #include <fcitx/addonfactory.h>
 #include <fcitx/inputcontext.h>
@@ -11,6 +16,8 @@
 #include <fcitx/inputcontextproperty.h>
 #include <fcitx/instance.h>
 namespace fcitx {
+/// 客户端是否自己画行内预编辑（决定自绘面板要不要重复画拼音行）。
+bool clientSidePreedit(const InputContext *context);
 class QingjianEngine final : public InputMethodEngineV2 {
 public:
     explicit QingjianEngine(AddonManager *manager);
@@ -43,6 +50,12 @@ private:
     void watch(InputContext *context, bool composing);
     void stopPolling();
     void poll(const nlohmann::json *received = nullptr);
+    /// 帧没变、光标却挪了（回车换行、滚屏、拖窗口）时把候选窗挪过去；只对已显示的那一帧生效。
+    void followCaret(InputContext *context);
+    /// 收起自绘候选窗并清掉显示上下文；X11 与 Wayland 两条后端一起收。
+    void hidePanels();
+    /// 是否有任一自绘后端可用；握手时决定 Server 是否发 `present`。
+    bool hasPanel() const;
 
     /// 生产按键路径的唯一后台连接；兼容接口在首次框架按键之前仍可同步调用。
     std::unique_ptr<qingjian::AsyncConnection> async_;
@@ -64,6 +77,12 @@ private:
 
     /// 下一次后台任务开始前关闭旧连接，禁止恢复旧会话或重放请求。
     bool reconnect_ = false;
+
+    /// 点中自绘候选窗里的候选、译词或翻页；按会话身份回发事件。
+    void handlePanelHit(const qingjian::present::Hit &hit);
+
+    /// 中英提示贴好后排一次收起；再来新帧就重排。
+    void scheduleStatusHide();
 
     Instance *instance_;
 
@@ -93,5 +112,29 @@ private:
     TrackableObjectReference<InputContext> osdContext_;
 
     std::string osdText_;
+
+    /// 自绘候选窗；没有 X11、或设了 `QINGJIAN_SELFDRAWN=0` 时为 `nullptr`。
+    std::unique_ptr<qingjian::present::X11Panel> x11Panel_;
+
+#ifdef QINGJIAN_HAS_WAYLAND
+    /// KWin（input-method-v1）overlay 候选窗；没有 wayland 模块或面板全局时为 `nullptr`。
+    std::unique_ptr<qingjian::present::WaylandPanel> waylandPanel_;
+#endif
+
+    /// 位图共享内存读端。
+    qingjian::present::ShmReader panelReader_;
+
+    /// 自绘窗口当前显示的是哪个上下文、哪一版显示身份。
+    TrackableObjectReference<InputContext> panelContext_;
+
+    nlohmann::json panelIdentity_;
+
+    uint64_t panelRevision_ = 0;
+
+    /// 中英提示的收起定时器：建一次反复用，没显示提示时禁用。
+    std::unique_ptr<EventSourceTime> statusTimer_;
+
+    /// 这一轮 render 把中英提示画进了自绘窗；是的话不再让框架弹气泡。
+    bool osdSelfDrawn_ = false;
 };
 }

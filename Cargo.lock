@@ -4299,6 +4299,7 @@ dependencies = [
  "qingjian-neural",
  "qingjian-platform",
  "qingjian-predict",
+ "qingjian-render",
  "qingjian-translate",
  "serde",
  "serde_json",
