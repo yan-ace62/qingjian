@@ -111,6 +111,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     qingjian_linux_server::ipc::serve_socket(socket, &mut router)?;
     Ok(())
 }
+
 fn main() {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     if let Err(error) = run() {

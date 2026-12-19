@@ -10,6 +10,7 @@ horizontal_grid = "Bei horizontaler Anordnung mit ↑ / ↓ auf mehrere Zeilen e
 preedit = "Wo Pinyin angezeigt wird"
 preedit_info = "Wenn es im Terminal falsch aussieht, „Nur im Fenster“ wählen"
 renderer = "Darstellung"
+renderer_info = "Linux Fcitx5: Qingjian zeichnet das Kandidatenfenster selbst, Systemzeichnung nutzt das Fcitx5-Rahmenpanel. Fcitx4 und IBus nutzen immer das Rahmenpanel"
 font = "Schrift"
 candidate_size = "Schriftgröße der Kandidaten"
 reset_sizes = "Größen des Designs wiederherstellen"

@@ -117,6 +117,9 @@ ImageMagick；不要把 1024px 源图塞进尺寸目录，也不要只装 `resou
 Server 用 `qingjian-render` 把候选窗画成位图（`apps/linux/server/src/present`），插件只开窗口贴图
 （`apps/linux/fcitx5/src/present`：X11 override-redirect，或 KWin 的 Wayland overlay 面板）。
 前端判据只有两条：帧里带 `present`，且能拿到窗口位置（X11 根坐标，或交给合成器摆位）。
+帧里有没有 `present` 先由 `[general] renderer` 决定：缺省 `qingjian` 才在自绘会话上生成；
+`system` 时 Server 不建 Presenter、也不挂位图，插件用 Fcitx5 框架候选面板。IBus 与 Fcitx4 不报
+`self_drawn`，这个选项对它们没有影响。
 
 - 握手：插件在 `LinuxHello` 里带 `self_drawn`、`scale`（`Xft.dpi / 96`，钳在 1..4）与
   `client_side_preedit`（应用自己画行内预编辑：前端是 `wayland*`，或能力位带 `Preedit`）。Server 只对声明自绘的会话出位图；
@@ -151,8 +154,9 @@ Server 用 `qingjian-render` 把候选窗画成位图（`apps/linux/server/src/p
   `APP_OFFSET_Y` 里补纵向偏移，没配的类别补 0。
 - 扩展装上不会自动启用：`install.sh` 把它拷到 `~/.local/share/gnome-shell/extensions/`，Shell 只在登录时扫描这个目录，
   注销重登后 `gnome-extensions enable qingjian-caret@qingjian`（也可以先把 uuid 加进 `org.gnome.shell enabled-extensions` 再重登）。
-- 回退：没有 ARGB visual、没有 `DISPLAY`、设了 `QINGJIAN_SELFDRAWN=0`，或光标矩形带 `RelativeRect` 而当前不是上面那种
-  GNOME Wayland 会话（扩展没装、没启用也在此列）时，插件照旧把候选交给框架面板；单帧 `present` 解析失败只影响这一帧。
+- 回退：没有 ARGB visual、没有 `DISPLAY`、设了 `QINGJIAN_SELFDRAWN=0`、`[general] renderer = "system"`，
+  或光标矩形带 `RelativeRect` 而当前不是上面那种 GNOME Wayland 会话（扩展没装、没启用也在此列）时，
+  插件照旧把候选交给框架面板；单帧 `present` 解析失败只影响这一帧。
 - KWin（input-method-v1）：合成器提供 `zwp_input_panel_v1` 时，原生 Wayland 应用（前端 `wayland`）改走 overlay 面板
   （`present/wayland_panel.cpp`）：借 Fcitx5 `wayland` 模块的 `wl_display`，把位图贴到 `set_overlay_panel` 的 surface 上，
   位置由 KWin 按文本光标决定。只贴内容框——surface 几何必须与内容盒一致，位图外扩的阴影会把整窗顶偏，阴影等以后用子

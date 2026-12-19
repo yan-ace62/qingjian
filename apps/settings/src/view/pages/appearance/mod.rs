@@ -106,6 +106,7 @@ pub fn appearance(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
         |value| Message::set("general", "renderer", value.key()),
     )?;
     let renderer = SettingRow::new(tr("appearance.renderer"))
+        .info(tr("appearance.renderer_info"))
         .control(renderer)
         .build(ui, theme)?;
     // 字体与字号只对青简渲染器生效

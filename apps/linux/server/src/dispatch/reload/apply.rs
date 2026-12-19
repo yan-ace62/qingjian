@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use qingjian_platform::Config;
+use qingjian_platform::{CandidateRenderer, Config};
 
 use super::prepared::PreparedReload;
 use crate::dispatch::{Router, RouterConfig};
@@ -93,9 +93,15 @@ impl Router {
             || next.appearance != self.config.appearance
             || next.candidate_font_size.get() != self.config.candidate_font_size.get()
             || next.annotation_font_size.get() != self.config.annotation_font_size.get();
+        let renderer_enabled = self.config.renderer != CandidateRenderer::Qingjian
+            && next.renderer == CandidateRenderer::Qingjian
+            && self.sessions.values().any(|info| info.self_drawn);
         self.config = next;
         if retheme {
             self.retheme_presenter();
+        }
+        if renderer_enabled {
+            self.ensure_presenter();
         }
         self.config.page_size = self
             .config

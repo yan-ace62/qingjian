@@ -10,6 +10,7 @@ horizontal_grid = "Con disposición horizontal, ↑ / ↓ despliegan varias fila
 preedit = "Dónde se muestra el pinyin"
 preedit_info = "Si se ve mal en una terminal, elige «Solo en la ventana»"
 renderer = "Motor de dibujo"
+renderer_info = "Linux Fcitx5: Qingjian dibuja su propia ventana de candidatos; el dibujo del sistema usa el panel de Fcitx5. Fcitx4 e IBus siempre usan el panel del marco"
 font = "Fuente"
 candidate_size = "Tamaño del texto de los candidatos"
 reset_sizes = "Restaurar tamaños del tema"

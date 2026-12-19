@@ -59,6 +59,7 @@ description: 青简的全部设置保存在一个文本配置文件里：位置�
 | `[general] u_mode_stroke_hint` | 问字（`u` 模式）→ 候选旁的笔顺提示 | `true` / `false`，缺省 `true`：`u` 模式按笔顺找字时，候选旁的小字给出这个字的标准笔顺，打错一笔时可以对照着看。关掉后那行小字不出 |
 | `[general] punct_commits` | 输入法切换 → 标点先上屏候选 | `true` / `false` |
 | `[general] menubar_indicator` | 输入法切换 → 菜单栏 → 显示中 / 英状态项 | `true`（缺省）/ `false`，隐藏菜单栏的「中 / 英」状态项（仅 macOS） |
+| `[general] renderer` | 外观 → 渲染引擎 | `qingjian`（缺省）/ `system`；Linux 只对 Fcitx5 生效：`qingjian` 在能力满足时自绘，`system` 用 Fcitx5 框架候选面板，Fcitx4 / IBus 始终用框架面板 |
 | `[general] preedit` | 外观 → 拼音显示位置 | `both`、`inline`、`window` |
 | `[general] page_keys` | 快捷键 → 翻页键 | `"[]"`、`",."`、`"-="` |
 | `[shortcut] extra_page_keys` | 快捷键 → 额外翻页键 | 列表，如 `["[]", ",.", "-="]`，缺省为空 |

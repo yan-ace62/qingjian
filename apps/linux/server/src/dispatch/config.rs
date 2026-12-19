@@ -1,8 +1,8 @@
 //! Linux 首版按键与候选配置。
 use qingjian_platform::protocol::KeyModifiers;
 use qingjian_platform::{
-    Appearance, AppsConfig, CommitKeys, Config, FontSize, KeyCombo, LayoutMode, PreeditMode,
-    QuickSelectKeys, SwitchKeys,
+    Appearance, AppsConfig, CandidateRenderer, CommitKeys, Config, FontSize, KeyCombo, LayoutMode,
+    PreeditMode, QuickSelectKeys, SwitchKeys,
 };
 
 /// Router 要用的配置项，与 macOS 壳的 `Host` 字段对齐。
@@ -13,6 +13,9 @@ pub struct RouterConfig {
 
     /// 应用与窗口拼音显示位置。
     pub preedit: PreeditMode,
+
+    /// 候选窗绘制后端（`[general] renderer`）；`system` 时不生成自绘位图。
+    pub renderer: CandidateRenderer,
 
     /// 云端候选在第一页预留的格数（`[predict] slots`）。
     pub cloud_slots: usize,
@@ -113,6 +116,7 @@ impl From<&Config> for RouterConfig {
         Self {
             page_size: config.general.page_size(),
             preedit: config.general.preedit,
+            renderer: config.general.renderer,
             cloud_slots: if config.predict.enabled {
                 config.predict.slots
             } else {

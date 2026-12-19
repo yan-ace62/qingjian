@@ -4,6 +4,7 @@ mod annotation;
 use self::annotation::annotate_frame;
 use super::Router;
 use qingjian_core::Translation;
+use qingjian_platform::CandidateRenderer;
 use qingjian_platform::protocol::linux::{
     DisplayAcknowledged, DisplayIdentity, LINUX_UI_PROTOCOL, LinuxEvent, LinuxRequest,
 };
@@ -116,10 +117,13 @@ impl Router {
         Some(value)
     }
 
-    /// 插件声明要自绘：建一次渲染器；字体库缺失是持久的，失败后不再重试。
+    /// 插件声明要自绘且配置选了青简渲染器：建一次渲染器；字体库缺失是持久的，失败后不再重试。
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    fn ensure_presenter(&mut self) {
-        if self.presenter.is_some() || self.presenter_failed {
+    pub(super) fn ensure_presenter(&mut self) {
+        if self.config.renderer != CandidateRenderer::Qingjian
+            || self.presenter.is_some()
+            || self.presenter_failed
+        {
             return;
         }
         match crate::present::Presenter::new(&self.config) {
@@ -129,7 +133,7 @@ impl Router {
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
-    fn ensure_presenter(&mut self) {}
+    pub(super) fn ensure_presenter(&mut self) {}
 
     /// 主题 / 外观 / 字号改了：就地在现有 Presenter 上换主题（不重建，共享内存段保持不变）。
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -142,9 +146,12 @@ impl Router {
     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     pub(super) fn retheme_presenter(&mut self) {}
 
-    /// 给帧挂上位图描述；这一会话没要自绘时什么都不做。
+    /// 给帧挂上位图描述；配置选了系统绘制或这一会话没要自绘时什么都不做。
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     fn attach_present(&mut self, response: &ServerMessage, value: &mut Value) {
+        if self.config.renderer != CandidateRenderer::Qingjian {
+            return;
+        }
         let (session, frame, english) = match response {
             ServerMessage::KeyResult {
                 session,

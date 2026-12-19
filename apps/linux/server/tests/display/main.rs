@@ -3,6 +3,7 @@ mod events;
 use qingjian_core::{Engine, Language, Sense, Translation, Translator, VocabularyTracker};
 use qingjian_dictionary::Dictionary;
 use qingjian_linux_server::{Router, RouterConfig};
+use qingjian_platform::CandidateRenderer;
 use qingjian_platform::protocol::{
     ClientMessage, KeyEvent, KeyModifiers, PROTOCOL_VERSION, SessionId,
 };
@@ -42,12 +43,19 @@ impl VocabularyTracker for Book {
     }
     fn record_commit(&mut self, _: Language, _: &str, _: bool) {}
 }
-fn router() -> (Router, Arc<Mutex<Vec<String>>>) {
+fn router_with_renderer(
+    renderer: CandidateRenderer,
+    self_drawn: bool,
+) -> (Router, Arc<Mutex<Vec<String>>>) {
     let book = Arc::new(Mutex::new(Vec::new()));
     let engine = Engine::new(Dictionary::parse("你好\tni hao\t100\n").unwrap())
         .with_translator(Box::new(Glosses))
         .with_vocabulary_tracker(Box::new(Book(book.clone())));
-    let mut router = Router::new(engine, RouterConfig::default());
+    let config = RouterConfig {
+        renderer,
+        ..RouterConfig::default()
+    };
+    let mut router = Router::new(engine, config);
     router.handle(ClientMessage::OpenSession {
         session: SessionId(1),
         app: None,
@@ -57,8 +65,11 @@ fn router() -> (Router, Arc<Mutex<Vec<String>>>) {
         session: SessionId(1),
         private: false,
     });
-    router.handle_linux(json!({"DisplayReporting": {"session": 1, "identity": {"generation": 2, "context": "first", "revision": 0}}}));
+    router.handle_linux(json!({"DisplayReporting": {"session": 1, "identity": {"generation": 2, "context": "first", "revision": 0}, "self_drawn": self_drawn}}));
     (router, book)
+}
+fn router() -> (Router, Arc<Mutex<Vec<String>>>) {
+    router_with_renderer(CandidateRenderer::Qingjian, false)
 }
 fn key(router: &mut Router, c: char) -> Value {
     router
@@ -82,6 +93,23 @@ fn compose(router: &mut Router) -> Value {
     );
     last["KeyResult"]["identity"].clone()
 }
+#[test]
+fn system_renderer_does_not_attach_self_drawn_bitmap() {
+    let (mut router, _) = router_with_renderer(CandidateRenderer::System, true);
+    let result = {
+        let mut last = Value::Null;
+        for c in "nihao".chars() {
+            last = key(&mut router, c);
+        }
+        last
+    };
+    assert_eq!(
+        result["KeyResult"]["frame"]["candidates"]["items"][0]["text"],
+        "你好"
+    );
+    assert!(result["KeyResult"]["frame"].get("present").is_none());
+}
+
 #[test]
 fn display_ack_replaces_page_and_deduplicates_senses() {
     let (mut router, book) = router();

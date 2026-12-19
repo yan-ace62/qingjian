@@ -163,6 +163,7 @@ macOS 的切换键是 Caps Lock，由系统决定，所以不显示「切换键�
 - 「拼音显示位置」挪到「排布」组（现在就在那里），说明写「终端里行内拼音显示不正常时选只在窗口」。
 - 「悬浮状态条」移去「输入法切换」页。
 - 「文字」组末尾增加「候选差异字高亮」（`general.candidate_diff_highlight`，缺省开，macOS / Windows 显示，非青简渲染器时变灰），与安卓「外观」页一致。
+- 「渲染引擎」（`general.renderer`，缺省 `qingjian`）三平台都显示：macOS / Windows 切青简渲染器与系统原生绘制；Linux 只对 Fcitx5 生效，`qingjian` 在能力满足时自绘，`system` 用框架候选面板，Fcitx4 / IBus 始终用框架面板。
 
 后来在侧栏最下面加了界面语言（「文A」图标加当前语言自己的叫法，看不懂当前界面的人也找得到；点开是跟随系统与七种语言的菜单），配置是 `[general] ui_language`，缺省简体中文。
 

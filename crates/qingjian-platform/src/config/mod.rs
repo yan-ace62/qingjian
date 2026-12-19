@@ -288,7 +288,8 @@ horizontal_grid = false
 grid_page_keys = false
 # 竖排的候选窗口放在光标上方时（下方放不下）倒着排，1 在最下面、紧挨输入行；缺省关。只有 Windows 用
 vertical_reverse_above = false
-# 候选窗口由谁绘制：qingjian 青简渲染器（各平台一致，主题走它）/ system 系统原生绘制（渲染器有问题时的退路）
+# 候选窗口由谁绘制：qingjian 青简渲染器（各平台一致，主题走它）/ system 系统或输入框架绘制（渲染器有问题时的退路）
+# Linux 只在 Fcitx5 上生效：qingjian 在能力满足时自绘，system 用 Fcitx5 框架候选面板；Fcitx4 / IBus 始终用框架面板
 renderer = "qingjian"
 # 候选窗口字体（字族名，如 "LXGW WenKai"）；空为系统字体。只对青简渲染器生效，没装这个字体时自动回到系统字体
 font = ""
