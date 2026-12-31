@@ -14,11 +14,12 @@ use qingjian_download::is_safe_link;
 use super::gloss::GlossColumn;
 use super::{SIZES, Settings};
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_args};
 use crate::jobs::download::{describe, notify};
 use crate::library::{self, Library};
 use crate::message::{Message, Popup, TextKind};
 use crate::system::action::{self, Action};
+use crate::system::desktop::{self, GnomeCaretState};
 use crate::system::fonts;
 use crate::view;
 
@@ -92,6 +93,22 @@ impl App for Settings {
                 }
             }
             Message::SystemCtrlSpace(on) => self.set_ctrl_space(on),
+            Message::EnableGnomeCaret => {
+                let result = desktop::enable_gnome_caret();
+                self.gnome_caret = GnomeCaretState::detect();
+                let text = match result {
+                    Ok(()) => match self.gnome_caret {
+                        GnomeCaretState::Active => tr("common.gnome_caret_active").to_owned(),
+                        GnomeCaretState::Enabled | GnomeCaretState::Disabled => {
+                            tr("common.gnome_caret_relogin").to_owned()
+                        }
+                        GnomeCaretState::Missing => tr("common.gnome_caret_missing").to_owned(),
+                        GnomeCaretState::NotApplicable => String::new(),
+                    },
+                    Err(error) => tr_args("common.gnome_caret_failed", &[("error", &error)]),
+                };
+                self.notice = Some(("gnome-caret", text));
+            }
             Message::Record(shortcut) => self.recording = Some(shortcut),
             Message::StopRecording => self.recording = None,
             Message::Recorded(shortcut, press) => match shortcut.accept(&press, &self.config) {
@@ -623,6 +640,7 @@ impl App for Settings {
     fn set_active(&mut self, active: bool) {
         if active {
             self.library.rescan_schemes();
+            self.gnome_caret = GnomeCaretState::detect();
         }
     }
 

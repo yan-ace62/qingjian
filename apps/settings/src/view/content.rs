@@ -8,13 +8,13 @@ use bamboo_slip::taffy::{
     Rect, Size, Style,
 };
 use bamboo_slip::{
-    BoxPaint, Cursor, Fill, Interact, Look, RenderError, ScrollArea, TITLEBAR, Ui, Visual,
-    paragraph,
+    BoxPaint, Button, Color, Cursor, Fill, Interact, Look, RenderError, ScrollArea, TITLEBAR, Ui,
+    Visual, paragraph,
 };
 
 use super::Page;
 use super::icons::Glyph;
-use crate::i18n::tr_args;
+use crate::i18n::{tr, tr_args};
 use crate::message::Message;
 
 /// macOS 工具栏的高度与下沿渐隐的高度（点）。
@@ -49,6 +49,9 @@ pub fn content(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId, RenderError>
             children.push(heading(ui, page, 18.0, 12.0, 6.0)?);
         }
         Look::Plain | Look::Mac => {}
+    }
+    if page.settings.gnome_caret.needs_notice() {
+        children.push(gnome_caret(ui, page)?);
     }
     // 配置文件读不了时每页顶上都说一声：界面这时是缺省值，不是文件里写的
     if let Some(error) = &page.settings.config_error {
@@ -271,6 +274,69 @@ fn arrow(
     };
     ui.interact(node, key, interact);
     Ok(node)
+}
+
+/// GNOME Wayland 下的扩展提示条：每页都能看到，点按钮直接走系统启用命令。
+/// 用警示色 + 三角图标，和普通信息区分开（这是用户必须动手的一次性设置）。
+fn gnome_caret(ui: &mut Ui<Message>, page: &Page) -> Result<NodeId, RenderError> {
+    let dark = page.settings.system_dark;
+    let accent = if dark {
+        Color::rgb(0xF2, 0xB1, 0x4A)
+    } else {
+        Color::rgb(0xC7, 0x7A, 0x00)
+    };
+    let icon_size = page.px(18.0);
+    let icon = ui.scene().node(
+        Style {
+            size: Size {
+                width: Dimension::length(icon_size),
+                height: Dimension::length(icon_size),
+            },
+            flex_shrink: 0.0,
+            ..Style::default()
+        },
+        Visual::Icon {
+            icon: Arc::new(Glyph::Warning),
+            size: icon_size,
+            color: accent,
+        },
+        &[],
+    )?;
+    let body = paragraph(ui, &page.theme, tr("common.gnome_caret_notice"), None)?;
+    let button = Button::new(tr("common.gnome_caret_enable")).build(
+        ui,
+        &page.theme,
+        ("gnome-caret", "enable"),
+        Message::EnableGnomeCaret,
+    )?;
+    let row = ui.scene().node(
+        Style {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::CENTER,
+            gap: page.gap(10.0),
+            ..Style::default()
+        },
+        Visual::Group,
+        &[icon, body, button],
+    )?;
+    let (tint, edge) = if dark { (26, 110) } else { (32, 140) };
+    ui.scene().node(
+        Style {
+            padding: Rect {
+                left: LengthPercentage::length(page.px(12.0)),
+                right: LengthPercentage::length(page.px(12.0)),
+                top: LengthPercentage::length(page.px(10.0)),
+                bottom: LengthPercentage::length(page.px(10.0)),
+            },
+            ..Style::default()
+        },
+        Visual::Box(BoxPaint {
+            fill: Some(Fill::Solid(Color::rgba(0xF5, 0xA6, 0x23, tint))),
+            border: Some((page.px(1.0).max(1.0), Color::rgba(0xF0, 0x9D, 0x1E, edge))),
+            radius: page.px(8.0),
+        }),
+        &[row],
+    )
 }
 
 /// 页标题；下一级页写成「上级 › 本页」，点上级返回。

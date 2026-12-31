@@ -92,10 +92,12 @@ Fcitx5 插件的诊断走框架日志（stderr），不在 Server 日志中。�
 ```sh
 log_dir="${XDG_STATE_HOME:-$HOME/.local/state}/qingjian/logs"
 mkdir -p "$log_dir"
-fcitx5 -r -d >> "$log_dir/fcitx5.log" 2>&1
+fcitx5 -r -d --verbose "qingjian=5,default=3" >> "$log_dir/fcitx5.log" 2>&1
 ```
 
-`Qingjian IPC request failed` 带固定操作名、收发阶段、失败原因、耗时与 errno；`Qingjian IPC request slow` 表示成功但耗时至少 100 ms，后台收发不会阻塞框架事件线程。`Qingjian connection lost` 区分握手、回包校验、轮询、显示或 socket 断开；`Qingjian lifecycle` 仅在面板有未完成输入时记失焦、重置、能力变化、停用与断连清理，附会话编号、连接代次、修订号及状态。诊断不记录消息或异常正文，也不记录具体按键、编码、候选、选区和上屏内容；现有输入日志的开关与存储不受影响。记录复现时间，再对照同一时段的 Server 日志判断是前端重置还是服务端响应变慢。
+插件日志走 Fcitx5 的 `qingjian` 分类：`Qingjian addon loaded` 为 Info，`connection lost`、IPC 失败与慢请求为 Warn，会话、握手、渲染等诊断细节为 Debug；上面的 `--verbose "qingjian=5,default=3"` 打开本插件 Debug、其余框架组件只留 Warn。`Qingjian IPC request failed` 带固定操作名、收发阶段、失败原因、耗时与 errno；`Qingjian IPC request slow` 表示成功但耗时至少 100 ms，后台收发不会阻塞框架事件线程。`Qingjian connection lost` 区分握手、回包校验、轮询、显示或 socket 断开；`lifecycle` 仅在面板有未完成输入时记失焦、重置、能力变化、停用与断连清理，附会话编号、连接代次、修订号及状态。诊断不记录消息或异常正文，也不记录具体按键、编码、候选、选区和上屏内容；现有输入日志的开关与存储不受影响。记录复现时间，再对照同一时段的 Server 日志判断是前端重置还是服务端响应变慢。
+
+自绘候选窗不再另写插件文件：旧的 `QINGJIAN_DEBUG`、`QINGJIAN_DEBUG_LOG` 与 `~/.cache/qingjian-addon.log` 已退役；需要落盘时用上面的重定向，或让 systemd user journal 收 Fcitx5 的 stderr。
 
 ## 卡顿断码回归
 
@@ -110,6 +112,94 @@ fcitx5 -r -d >> "$log_dir/fcitx5.log" 2>&1
 ImageMagick；不要把 1024px 源图塞进尺寸目录，也不要只装 `resources/assets/` 里的程序资源副本（图标主题不读该路径），
 否则不缩放的托盘会显示巨图（#547）。安装循环片段与图标缓存刷新说明见
 [图标说明](../../assets/icon/README.md#linux-发行版打包)。
+
+## 自绘候选窗
+
+Server 用 `qingjian-render` 把候选窗画成位图（`apps/linux/server/src/present`），插件只开窗口贴图
+（`apps/linux/fcitx5/src/present`：X11 override-redirect，或 KWin 的 Wayland overlay 面板）。
+前端判据只有两条：帧里带 `present`，且能拿到窗口位置（X11 根坐标，或交给合成器摆位）。
+帧里有没有 `present` 先由 `[general] renderer` 决定：缺省 `qingjian` 才在自绘会话上生成；
+`system` 时 Server 不建 Presenter、也不挂位图，插件用 Fcitx5 框架候选面板。IBus 与 Fcitx4 不报
+`self_drawn`，这个选项对它们没有影响。
+
+- 握手：插件在 `LinuxHello` 里带 `self_drawn`、`scale`（`Xft.dpi / 96`，钳在 1..4）与
+  `client_side_preedit`（应用自己画行内预编辑：前端是 `wayland*`，或能力位带 `Preedit`）。Server 只对声明自绘的会话出位图；
+  `present` 是同一帧里的可选字段，两边都不升协议版本——旧插件忽略它、旧 Server 不发它，都退回框架候选面板。
+- 预编辑：`client_side_preedit` 为真且 `[general] preedit` 不是「只在候选窗」时，位图里不画顶部拼音行——应用那份
+  内联预编辑已经是唯一显示，不跳就会同一串出现两次。配成「只在候选窗」时不跳，否则应用与面板两边都没有。
+- 位图：段名 `/qingjian-frame-<uid>-<pid>`（0600，起步容量 4 MiB × 缩放²，画不下时按倍数扩到 64 MiB 上限；按实例唯一，
+  同名段会被另一个实例退出时的 unlink 摘掉），64 字节头（魔数 `QJFR`、格式版本、序号、宽高、行宽、内容区、缩放），
+  像素是 X11 ARGB32（小端 BGRA）。先写像素、再写头，序号最后写。插件按 `fstat` 拿段长度，读不下时重开映射再读一次。
+- 点击：`hits` 用内容区坐标；插件只做矩形包含判断，把命中的动作发回 `LinuxEvent::Candidate` / `Page`。译词与候选同义（都选该候选）。
+- 位置：内容区顶边贴光标下方 2 px；可见阴影上沿也留 2 px（`present.overhang_top/bottom`，旧 Server 缺省 0），
+  不可见的模糊外圈由窗口负偏移吃掉，横向让内容区与光标左对齐；可见内容在下方放不下时翻到光标上方，再夹进根窗口范围。
+  工作区就是根窗口尺寸。`X11Panel` 在输入帧按需核对根窗口几何与 `RESOURCE_MANAGER` 的 `Xft.dpi`
+  （300 ms 节流，不抢根窗口事件掩码），变化时刷新 `screenWidth/Height` 与 `bufferScale`、清掉 Shell 光标缓存，
+  并在事件循环下一拍断开全部会话，让下一次输入重新 `LinuxHello` 握手带上新 `scale`，切屏不必重启 fcitx5。
+- 绝对坐标分支（X11 与 XWayland 客户端报的根窗口像素）直接用，不再乘 `Xft.dpi` 推出的缓冲缩放：分数缩放下
+  XWayland 的客户端 sf 与它差得远，多乘一次会把整个面板推出屏幕，表现为被夹在屏幕右下角。
+- 窗口：每帧按位图尺寸改窗口几何，没有固定画布。像素先进 pixmap、再挂成窗口背景，改尺寸那一帧新暴露的区域由背景补上，
+  不会露出未画的白块，也不用处理 Expose；阴影与圆角留白靠 X Shape 把输入区收成内容矩形，点击照旧透给下面的窗口
+  （`xcb` 与 `xcb-shape` 是硬依赖，缺开发包时配置直接失败）。阴影画在位图里。
+- 原生 Wayland 应用（ghostty、Electron 这类）报的光标是窗口内相对坐标，插件自己算不出屏幕位置。GNOME Wayland 会话里改问 Shell 扩展
+  `qingjian-caret@qingjian`（`apps/linux/fcitx5/gnome-shell-extension/`，D-Bus 名与路径都是 `org.qingjian.Caret`）的 `TranslateRelativeSpotV2`，
+  把焦点窗口里的矩形直接换算成 X11 根窗口物理像素；调用 50 ms 超时，失败退避 3 s，成功结果按「上下文 + 相对矩形」复用 1 s。
+  条件三条：`XDG_CURRENT_DESKTOP` 的冒号分段含 `GNOME`、`display` 以 `wayland:` 开头、前端是 dbus / ibus / fcitx4。
+  KDE 与 XWayland 应用（`x11:` 组）报的已是根窗口像素，不走这条折中。
+  fcitx 的 `RelativeRect` 已按客户端 sf 预乘，插件先按 `spotScale` 除回 CSS 像素再交给扩展。
+  注意 mutter 的 `protocol_to_stage_rect` 对 Wayland 窗口是恒等变换（只用于窗口几何的协议尺寸），
+  不能用来换算光标，所以扩展用 `win.get_buffer_rect()` 取窗口原点（mutter 的 stage 物理像素），
+  再按「X11 根宽 / stage 宽」换算到 X11 根窗口；相对坐标按客户端 `scaleFactor()` 放大
+  （GTK 的整数缩放与 XWayland 根窗口缩放一致，CSS 像素乘 `sf` 即根窗口像素），两者相加即可。
+  插件把 X11 根宽和客户端 `scaleFactor()` 一并传给扩展（`TranslateRelativeSpotV2` 的
+  `scale`、`root_width`），不再需要猜显示器缩放或按 app_id 补标题栏偏移。
+  分数缩放下 `global.display.get_monitor_scale()`（Shell UI 缩放）与 GTK/XWayland 的整数缩放并不一致：
+  例如 2560×1440 的 stage、1.25× 的 monitor scale、2× 的 XWayland/GTK 缩放对应 3072×1728 的
+  X11 根窗口，原点比是 1.2、CSS 比是 2。1.0× 外接屏三者都是 1，同样成立。
+  仅在根宽缺失时，扩展才回退到 `xwaylandEffectiveScale`（与 `meta_xwayland_get_effective_scale`
+  同规则：显式 `org.gnome.mutter.wayland xwayland-scaling-factor` 四舍五入，否则取所有 logical
+  monitor 最大 scale 的向上取整）；布局模式仍由 `org.gnome.Mutter.DisplayConfig.GetCurrentState`
+  异步读取（与 Shell 同进程，同步 D-Bus 会死锁主线程），并在 `MonitorsChanged` 时刷新。
+- 扩展支持 GNOME Shell 45–51，装上不会自动启用：源码安装 / AppImage 的 `install.sh` 拷到
+  `~/.local/share/gnome-shell/extensions/`，deb 的 `qingjian-fcitx5` 包拷到 `/usr/share/gnome-shell/extensions/`
+  并在检测到 `gnome-shell` 时由 postinst 打印启用步骤。Shell 只在登录时扫描扩展目录，注销重登后
+  `gnome-extensions enable qingjian-caret@qingjian`（也可以先把 uuid 加进 `org.gnome.shell enabled-extensions` 再重登）。
+  设置程序在 GNOME Wayland 会话里每页顶部显示同一提示，按钮直接调 `gnome-extensions enable`；状态从
+  `gnome-extensions info` 的 `Enabled` / `State` 读，页顶提示在扩展 `ACTIVE` 后消失。
+- 回退：没有 ARGB visual、没有 `DISPLAY`、设了 `QINGJIAN_SELFDRAWN=0`、`[general] renderer = "system"`，
+  或光标矩形带 `RelativeRect` 而当前不是上面那种 GNOME Wayland 会话（扩展没装、没启用也在此列）时，
+  插件照旧把候选交给框架面板；单帧 `present` 解析失败只影响这一帧。
+- KWin（input-method-v1）：合成器提供 `zwp_input_panel_v1` 时，原生 Wayland 应用（前端 `wayland`）改走 overlay 面板
+  （`present/wayland_panel.cpp`）：借 Fcitx5 `wayland` 模块的 `wl_display`，把位图贴到 `set_overlay_panel` 的 surface 上，
+  位置由 KWin 按文本光标决定。KWin 只在 `WAYLAND_SOCKET` 专用输入法连接上暴露 `zwp_input_panel_v1`（公共 `wayland-0`
+  连接看不到），且 Fcitx5 的 `wayland` 模块可能同时持有两条连接，所以逐条监听 registry、选真正给出面板全局的那条，
+  不能只认第一条回调的连接；`zwp_input_panel_v1` 全局可能先于 `wl_shm` / `wl_compositor` 到达，因此每个全局绑定后都要重选活动连接。
+  只贴内容框——surface 几何必须与内容盒一致，位图外扩的阴影会把整窗顶偏，阴影等以后用子
+  surface 补。面板角色没有 destroy 请求：收起时先摘 buffer，等 `wl_display_sync` 回来再销毁 surface；surface 的
+  `user_data` 放一块全零占位，否则 classicui 收到 `pointer.enter` 会解引用空指针崩 fcitx5。
+  `getInputMethodV2` 需要较新的 Fcitx5 头文件（Ubuntu 26.04 的 5.1.19 没有），第一期不接 input-method-v2，
+  treeland / wlroots 仍走原来的回退路径。
+  KDE 下带 `RelativeRect` 的 D-Bus / Qt / GTK IM 模块前端（`QT_IM_MODULE=fcitx5` 等）没有 Shell 换算通道，
+  不再把窗口相对坐标当屏幕坐标画错位窗口，而是交回框架 / 客户端候选面板，候选随应用光标跟随。
+  因此在 KDE Wayland 上要保证**所有应用都能输入中文**（WPS 这类捆绑改版 Qt5 的应用只能靠
+  `QT_IM_MODULE=fcitx5` 加载自带 fcitx5 插件，本机其 Xcb QPA 无 XIM 实现），
+  同时让原生 Wayland 应用尽量用上青简自绘，采用以下全局组合，无需按应用覆盖 `.desktop`：
+  - **不设 `GTK_IM_MODULE`**：GTK4 原生 Wayland 应用（Ghostty 等）走 `frontend:wayland` → KWin overlay 自绘跟随；
+  - `QT_IM_MODULE=fcitx5`：给 Qt5 / 捆绑改版 Qt 的应用（WPS 等）提供输入通路；
+  - `QT_IM_MODULES="wayland;fcitx5"`：Qt6 6.7+ 原生 Wayland 应用优先 `wayland`（保留青简自绘），
+    XWayland 下的 Qt6 应用回退 `fcitx5`；
+  - `XMODIFIERS=@im=fcitx5` 给 XWayland 应用走 XIM，`INPUT_METHOD=fcitx5` 供 KDE 虚拟键盘选择。
+  不能把 `WaylandPanel::handles()` 放宽到 `dbus` 前端来绕过 `RelativeRect`：
+  实测那样虽然能画出候选窗，但 KWin 的 `cursorRectangle()` 不随 toolkit IM 的光标更新，窗口会停在错误位置不跟随。
+  WindInput 同样把「设了 `QT_IM_MODULE` / `GTK_IM_MODULE` 走 D-Bus 前端的 Wayland 原生应用」列为非目标，
+  只靠文档引导不要设；本组合用 `QT_IM_MODULES` 把 Qt5 与 Qt6 分开，避免 Qt5 的特殊应用连中文都输不了。
+  改完需注销重登让会话环境生效。
+- 中英提示：切模式时帧里没有候选，Server 改画一个只含「中」/「英」的小面板（同一主题、同一段），
+  `present.kind = "status"`；插件贴图后停留 1.2 s 自己收起，期间来了候选帧就按候选窗处理。
+  自绘成功时不再调 `showCustomInputMethodInformation`；`kind` 缺省是候选窗，旧插件忽略这个字段。
+- 外观：主题取 `[general] theme`，字号取 `candidate_font_size` / `annotation_font_size`，深浅按 `[general] appearance`
+  （`System` 认 `QINGJIAN_DARK` 与 `GTK_THEME`，读不到按浅色）；动画关闭，每帧由按键或 Poll 触发。
+- 会话：一个插件进程只有一个候选窗，只有焦点上下文能更新它；失焦、清空、断线都收窗。
 
 ## 验证环境
 

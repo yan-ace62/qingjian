@@ -1,8 +1,8 @@
 //! Linux 首版按键与候选配置。
 use qingjian_platform::protocol::KeyModifiers;
 use qingjian_platform::{
-    Appearance, AppsConfig, CommitKeys, Config, KeyCombo, LayoutMode, PreeditMode, QuickSelectKeys,
-    SwitchKeys,
+    Appearance, AppsConfig, CandidateRenderer, CommitKeys, Config, FontSize, KeyCombo, LayoutMode,
+    PreeditMode, QuickSelectKeys, SwitchKeys,
 };
 
 /// Router 要用的配置项，与 macOS 壳的 `Host` 字段对齐。
@@ -13,6 +13,9 @@ pub struct RouterConfig {
 
     /// 应用与窗口拼音显示位置。
     pub preedit: PreeditMode,
+
+    /// 候选窗绘制后端（`[general] renderer`）；`system` 时不生成自绘位图。
+    pub renderer: CandidateRenderer,
 
     /// 云端候选在第一页预留的格数（`[predict] slots`）。
     pub cloud_slots: usize,
@@ -41,6 +44,14 @@ pub struct RouterConfig {
 
     /// 候选窗口外观（`[general] theme`）。
     pub appearance: Appearance,
+
+    /// 自绘候选窗用的主题 id（`[general] theme`）。
+    pub theme: String,
+
+    /// 候选字与译文字号（`[general] candidate_font_size` / `annotation_font_size`）；没填用主题的。
+    pub candidate_font_size: FontSize,
+
+    pub annotation_font_size: FontSize,
 
     /// 翻页键对（`[general] page_keys`，上一页 / 下一页）。
     pub page_keys: (char, char),
@@ -109,6 +120,7 @@ impl From<&Config> for RouterConfig {
         Self {
             page_size: config.general.page_size(),
             preedit: config.general.preedit,
+            renderer: config.general.renderer,
             cloud_slots: if config.predict.enabled {
                 config.predict.slots
             } else {
@@ -122,6 +134,9 @@ impl From<&Config> for RouterConfig {
             separator_key: config.shortcut.separator_key(),
             layout: config.general.layout,
             appearance: config.general.appearance(),
+            theme: config.general.theme_id().to_owned(),
+            candidate_font_size: config.general.candidate_font_size,
+            annotation_font_size: config.general.annotation_font_size,
             page_keys: config.general.page_keys(),
             english_candidates: config.general.english_candidates,
             english_mode: config.general.english_mode,

@@ -48,6 +48,7 @@ use crate::search::Search;
 use crate::shortcut::Shortcut;
 use crate::stats::Stats;
 use crate::system::action::Action;
+use crate::system::desktop::GnomeCaretState;
 use crate::system::file_stamp::{FileStamp, file_stamp};
 use crate::system::paths;
 use crate::view::previews::Previews;
@@ -101,6 +102,9 @@ pub struct Settings {
 
     /// 配置文件读不了时的错误：这时界面按缺省值显示，每页顶上都提示，改好了重读成功就清掉。
     pub config_error: Option<String>,
+
+    /// GNOME Wayland 下候选窗定位扩展的状态；每页顶上的提示按它显示。
+    pub gnome_caret: GnomeCaretState,
 
     /// 做完一件事的那句话和它显示在哪一行下面（[`Action::slot`]、`"cloud"`），点了别的就收掉。
     pub notice: Option<(&'static str, String)>,
@@ -325,6 +329,7 @@ impl Settings {
             blocked_stamp,
             config,
             config_error,
+            gnome_caret: GnomeCaretState::detect(),
             themes,
             page: PageId::Input,
             back: Vec::new(),

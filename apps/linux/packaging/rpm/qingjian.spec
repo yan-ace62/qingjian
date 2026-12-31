@@ -18,6 +18,14 @@ Release:        %{qj_release}%{?dist}
 Summary:        青简输入法：Server、IBus 前端、设置程序与词库
 License:        GPL-3.0-or-later
 URL:            https://qingjian.app
+# 设置程序是 GUI（winit + softbuffer + arboard），这些库在运行期 dlopen，rpmbuild 扫 NEEDED 扫不到，只能手写。
+# 依赖写 soname 而不是发行版的包名（Fedora 叫 libX11、openSUSE 叫 libX11-6）；`()(64bit)` 是 rpm 自动
+# Provides 的原样写法，少写这一段就匹配不上（实测 `rpm -q --whatprovides libc.so.6` 为空）。
+# OpenSSL 那类连接期依赖仍由自动扫描生成。
+Requires:       libX11.so.6()(64bit) libX11-xcb.so.1()(64bit) libxcb.so.1()(64bit) libXcursor.so.1()(64bit)
+Requires:       libXi.so.6()(64bit) libxkbcommon.so.0()(64bit) libxkbcommon-x11.so.0()(64bit) libwayland-client.so.0()(64bit)
+# 文件对话框走 xdg-desktop-portal，缺了只是对话框不可用
+Recommends:     xdg-desktop-portal
 Recommends:     (ibus or qingjian-fcitx5)
 
 %description

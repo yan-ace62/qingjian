@@ -99,9 +99,9 @@ int main(int argc, char **argv) {
     assert(logs.find("不可上屏") == std::string::npos);
     if (failure == "slow") {
         assert(logs.find("Qingjian IPC request slow: operation=Key") != std::string::npos);
-        assert(logs.find("Qingjian connection lost:") == std::string::npos);
+        assert(logs.find("connection lost:") == std::string::npos);
     } else {
-        assert(logs.find("Qingjian connection lost:") != std::string::npos);
+        assert(logs.find("connection lost:") != std::string::npos);
         if (failure == "timeout") {
             assert(logs.find("operation=Key stage=read-prefix reason=timeout") != std::string::npos);
             assert(logs.find("elapsed_ms=") != std::string::npos);

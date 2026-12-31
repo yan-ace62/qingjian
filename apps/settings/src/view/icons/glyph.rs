@@ -22,6 +22,8 @@ pub enum Glyph {
     Translate,
     Back,
     Forward,
+    /// 提示条前面的警示三角（扩展未启用等需要用户动手的事）。
+    Warning,
 }
 
 impl Icon for Glyph {
@@ -37,6 +39,12 @@ impl Icon for Glyph {
             // 工具栏的前后箭头
             Glyph::Back => pen.line(&[(10.0, 3.0), (5.0, 8.0), (10.0, 13.0)]),
             Glyph::Forward => pen.line(&[(6.0, 3.0), (11.0, 8.0), (6.0, 13.0)]),
+            // 警示三角：圆角外框加一个感叹号
+            Glyph::Warning => {
+                pen.line(&[(8.0, 2.5), (14.25, 13.25), (1.75, 13.25), (8.0, 2.5)]);
+                pen.line(&[(8.0, 6.5), (8.0, 9.75)]);
+                pen.circle(8.0, 11.5, 0.7, true);
+            }
             // 候选窗：窗框里一条高亮行
             Glyph::Candidates => {
                 pen.round_rect(1.75, 2.75, 12.5, 10.5, 2.0, false);

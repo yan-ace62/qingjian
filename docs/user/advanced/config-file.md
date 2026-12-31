@@ -65,6 +65,7 @@ description: 青简的全部设置保存在一个文本配置文件里：位置�
 | `[general] half_width_period_after_digit` | 输入法切换 → 数字后的句点保持半角 | `true`（缺省）/ `false`，关掉后数字后面的 `.` 也出「。」 |
 | `[general] punct_commits` | 输入法切换 → 标点先上屏候选 | `true` / `false` |
 | `[general] menubar_indicator` | 输入法切换 → 菜单栏 → 显示中 / 英状态项 | `true`（缺省）/ `false`，隐藏菜单栏的「中 / 英」状态项（仅 macOS） |
+| `[general] renderer` | 外观 → 渲染引擎 | `qingjian`（缺省）/ `system`；Linux 只对 Fcitx5 生效：`qingjian` 在能力满足时自绘，`system` 用 Fcitx5 框架候选面板，Fcitx4 / IBus 始终用框架面板 |
 | `[general] preedit` | 外观 → 拼音显示位置 | `both`、`inline`、`window` |
 | `[general] grid_page_keys_by_row` | 外观 → 矩阵展开后翻页键逐行移动（不翻整屏） | `true` / `false`（缺省）；横排矩阵已展开时翻页键改为每次上下移动一行而不是一次翻一整屏（macOS、Windows） |
 | `[general] page_keys` | 快捷键 → 翻页键 | `"[]"`、`",."`、`"-="` |

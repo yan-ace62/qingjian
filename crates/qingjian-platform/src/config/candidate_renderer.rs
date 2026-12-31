@@ -1,11 +1,13 @@
-//! 候选窗口的绘制方式（青简渲染器 / 系统原生），对应配置项 `candidate_renderer`。
+//! 候选窗口的绘制方式（青简渲染器 / 系统或输入框架绘制），对应配置项 `candidate_renderer`。
 
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::tr;
 
-/// 候选窗口由谁绘制：青简自己的渲染器（各平台一致，主题走它）还是系统的原生绘制。
-/// 原生绘制是过渡期的退路：渲染器有问题时用户能切回去继续用，稳定一个版本后删掉。
+/// 候选窗口由谁绘制：青简自己的渲染器（各平台一致，主题走它）还是系统 / 输入框架的原生绘制。
+/// Linux 下本项只在 Fcitx5 上生效：选青简渲染器时，环境和前端能力满足才自绘候选窗；
+/// 选系统绘制时用 Fcitx5 框架候选面板。Fcitx4 与 IBus 始终使用框架候选面板。
+/// 系统 / 框架绘制是渲染器有问题时的退路。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CandidateRenderer {
@@ -13,7 +15,7 @@ pub enum CandidateRenderer {
     #[default]
     Qingjian,
 
-    /// 平台原生绘制（macOS AppKit / Windows GDI）。
+    /// 平台原生绘制（macOS AppKit / Windows GDI）或输入框架候选面板（Linux）。
     System,
 }
 

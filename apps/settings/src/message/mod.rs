@@ -143,6 +143,8 @@ pub enum Message {
     ExportDict(String),
     /// 勾掉或勾上 Windows 的系统 Ctrl + Space（改的是系统设置，不是配置文件）。
     SystemCtrlSpace(bool),
+    /// GNOME Wayland 下启用青简的候选窗定位扩展。
+    EnableGnomeCaret,
     /// 表达式、问字两个模式键之一换成这个字母（撞了就对调）。
     ModeKey(&'static str, char),
     CheckUpdate,

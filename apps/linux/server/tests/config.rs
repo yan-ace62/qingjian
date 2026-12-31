@@ -2,9 +2,31 @@
 #![cfg(any(target_os = "linux", target_os = "freebsd"))]
 #[path = "support/server.rs"]
 mod server;
+use qingjian_linux_server::RouterConfig;
 use qingjian_platform::protocol::{PROTOCOL_VERSION, read_message, write_message};
+use qingjian_platform::{CandidateRenderer, Config, GeneralConfig};
 use serde_json::{Value, json};
 use server::Server;
+
+#[test]
+fn renderer_defaults_to_qingjian_and_is_read_from_config() {
+    let default = Config::default();
+    assert_eq!(
+        RouterConfig::from(&default).renderer,
+        CandidateRenderer::Qingjian
+    );
+    let system = Config {
+        general: GeneralConfig {
+            renderer: CandidateRenderer::System,
+            ..default.general
+        },
+        ..default
+    };
+    assert_eq!(
+        RouterConfig::from(&system).renderer,
+        CandidateRenderer::System
+    );
+}
 
 #[test]
 fn learning_language_off_disables_annotations_in_real_server() {

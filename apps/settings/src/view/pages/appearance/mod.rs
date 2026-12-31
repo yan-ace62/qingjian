@@ -117,6 +117,7 @@ pub fn appearance(ui: &mut Ui<Message>, page: &Page) -> Result<Vec<NodeId>, Rend
         |value| Message::set("general", "renderer", value.key()),
     )?;
     let renderer = SettingRow::new(tr("appearance.renderer"))
+        .info(tr("appearance.renderer_info"))
         .control(renderer)
         .build(ui, theme)?;
     out.push(section_title(ui, theme, tr("appearance.section_text"))?);
